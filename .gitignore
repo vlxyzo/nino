@@ -1,14 +1,33 @@
-# dependency
-node_modules/
+#
+.Trash/
+*.iml
+.idea/
+Pods/
+.DS_Store
+.DS_Store?
+._*
+*.xcworkspace
+Desktop.ini
+.vscode/
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+.temp
+**/temp/
 
-# build
+node_modules/
 # dist/
 # dev-dist/
 
-# credentials
+# creds
 .env
 .env.deployment
 .env.*.local
+# .env for ai
+.env.example.2
+*.local.*
+!.env.example
 *.key
 creds.json
 database/activity/*.json
@@ -29,30 +48,14 @@ yarn.lock
 pnpm-lock.yaml
 *.log
 
-# metadata
-.idea/
-*.iml
-.DS_Store
-.DS_Store?
-._*
-.Trashes
-.Spotlight-V100
-Thumbs.db
-ehthumbs.db
-Desktop.ini
-.gradle/
-local.properties
-*.apk
-*.aab
-Pods/
-*.xcworkspace
-.vscode/
-!.vscode/extensions.json
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-
 # other
-NOTE.txt
+TODO.txt
+PATH.txt
 graph.svg
-source/prompt/miko.md
+.agents/
+.claude/*
+.claude/worktrees/
+.superpowers/
+.cursor/
+.gemini/
+source/prompt/*.md

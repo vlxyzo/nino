@@ -1,0 +1,62 @@
+{
+	"name": "nino",
+	"version": "0.0.1-alpha",
+	"description": "Telegram Bot",
+	"author": "Velix",
+	"contributors": [
+		{
+			"name": "Chelsea",
+			"url": "https://github.com/shosuc3ll"
+		}
+	],
+	"license": "MIT",
+	"homepage": "https://github.com/vlxyzo/nino#readme",
+	"bugs": {
+		"url": "https://github.com/vlxyzo/nino/issues"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/vlxyzo/nino.git"
+	},
+	"funding": [
+		{
+			"type": "Telegram Channel",
+			"url": "https://t.me/chvlxyzo"
+		},
+		{
+			"type": "Support Me on Saweria",
+			"url": "https://saweria.co/vlxyzo"
+		},
+		{
+			"type": "Nino [LIVE]",
+			"url": "https://t.me/itsninooobot"
+		}
+	],
+	"private": true,
+	"type": "module",
+	"main": "start.js",
+	"scripts": {
+		"setup": "chmod +x setup.sh && ./setup.sh",
+		"start": "node --env-file-if-exists=.env start.js",
+		"dev": "node --watch --watch-path=./script --env-file-if-exists=.env start.js",
+		"clean": "node --input-type=module -e \"import fs from 'node:fs'; fs.rmSync('database', { recursive: true, force: true }); fs.mkdirSync('database', { recursive: true });\"",
+		"update": "git pull && npm install"
+	},
+	"imports": {
+		"#db/*": "./database/*",
+		"#lib/*": "./script/library/*",
+		"#src/*": "./source/*",
+		"#system/*": "./script/system/*",
+		"#plugin/*": "./script/plugin/*"
+	},
+	"dependencies": {
+		"@google/genai": "^2.23.0",
+		"@supabase/supabase-js": "^2.116.0",
+		"cheerio": "^1.2.0",
+		"telegraf": "^4.16.3"
+	},
+	"engines": {
+		"node": ">=24.0.0",
+		"npm": ">=11.0.0"
+	}
+}
