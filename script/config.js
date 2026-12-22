@@ -39,7 +39,7 @@ const openrouterConfig = {
 const rawConn = env('BOT_CONN', 'polling').toLowerCase();
 const connection = rawConn === 'webhook' ? 'webhook' : 'polling';
 if (rawConn !== 'polling' && rawConn !== 'webhook') {
-	log.warning(`Unknown BOT_CONN ${rawConn}, falling back to "polling"`);
+	log.warning(`Unknown BOT_CONN ${rawConn}, falling back to polling`);
 }
 const rawPort = env('PORT');
 const parsedPort = Number(rawPort || '3000');
@@ -57,7 +57,8 @@ if (!process.env.TZ) {
 }
 const sourceDir = resolve(import.meta.dirname, '..', 'source');
 
-// -- configuration
+// -- begin configuration
+
 export const owner = {
 	name: pkg.author,
 	username: 'vlxyzo',
@@ -92,6 +93,17 @@ export const setting = {
 	ownerAway: false,
 	maintenance: false,
 	timezone: TimeUtil.timeZone,
+};
+
+export const limit = {
+	user: {
+		default: 10,
+		premium: 100,
+	},
+	group: {
+		default: 20,
+		premium: 200,
+	},
 };
 
 export const interval = {
@@ -145,6 +157,7 @@ Object.assign(globalThis, {
 	socmed,
 	bot,
 	setting,
+	limit,
 	interval,
 	database,
 	endpoint,
@@ -159,7 +172,7 @@ if (!bot.token) {
 }
 
 if (bot.connection === 'webhook' && !bot.webhookUrl) {
-	log.error('BOT_CONN is set to "webhook" but WEBHOOK_URL is missing in your .env file');
+	log.error('BOT_CONN is set to webhook but WEBHOOK_URL is missing in your .env file');
 	process.exit(1);
 }
 
@@ -175,6 +188,7 @@ export default {
 	socmed,
 	bot,
 	setting,
+	limit,
 	interval,
 	database,
 	endpoint,

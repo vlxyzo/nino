@@ -1,4 +1,5 @@
 // Created by @vlxyzo <github.com/vlxyzo>
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';

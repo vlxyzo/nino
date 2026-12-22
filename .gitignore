@@ -60,3 +60,4 @@ graph.svg
 source/*.md
 source/prompt/*.md
 !source/prompt/default.md
+table.sql
