@@ -6,35 +6,73 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { log } from '#lib/logger.js';
 
-export function sys() {
-	const nodeU = Number(process.versions.node.split('.')[0]);
-	const npmC = spawnSync('npm', ['-v'], {
+const checkBin = (cmd, args, opts = {}) =>
+	spawnSync(cmd, args, {
 		encoding: 'utf8',
-		shell: process.platform === 'win32',
+		timeout: 10_000,
+		...opts,
 	});
 
-	const npmU = Number((npmC.stdout || '0').trim().split('.')[0]);
-	const ffmpegC = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' });
-
-	if (nodeU < 24) {
+export function sys() {
+	const nodeMajor = Number(process.versions.node.split('.')[0]);
+	if (nodeMajor < 24) {
 		log.error(
 			`This project needs Node.js v24+ [yours v${process.versions.node}]. Please run: npm run setup`
 		);
 		process.exit(1);
 	}
 
-	if (npmC.status !== 0 || npmU < 11) {
+	const npmCheck = checkBin('npm', ['-v'], {
+		shell: process.platform === 'win32',
+	});
+	const npmVersion = (npmCheck.stdout || '').trim();
+	const npmMajor = Number(npmVersion.split('.')[0] || 0);
+	if (npmCheck.error || npmCheck.status !== 0 || npmMajor < 11) {
 		log.error(
-			`This project needs npm v11+ [yours v${(npmC.stdout || 'none').trim()}]. Please run: npm run setup`
+			`This project needs npm v11+ [yours v${npmVersion || 'none'}]. Please run: npm run setup`
 		);
 		process.exit(1);
 	}
 
-	if (ffmpegC.status !== 0) {
+	const ffmpegCheck = checkBin('ffmpeg', ['-version'], { stdio: 'ignore' });
+	if (ffmpegCheck.error || ffmpegCheck.status !== 0) {
 		log.error(
-			`This project needs FFmpeg, but its not installed globally. Please run: npm run setup`
+			'This project needs FFmpeg, but it is not installed globally. Please run: npm run setup'
 		);
 		process.exit(1);
 	}
+
+	const ffprobeCheck = checkBin('ffprobe', ['-version'], { stdio: 'ignore' });
+	if (ffprobeCheck.error || ffprobeCheck.status !== 0) {
+		log.warning(
+			'ffprobe not found globally. Media probing via ffmpeg.probe() will be unavailable'
+		);
+	}
+
+	const token = process.env.BOT_TOKEN?.trim();
+	if (!token) {
+		log.error('BOT_TOKEN is missing! Fill in your .env file (or environment variables) first');
+		process.exit(1);
+	}
+
+	const conn = (process.env.BOT_CONN?.trim() || 'polling').toLowerCase();
+	if (conn === 'webhook' && !process.env.WEBHOOK_URL?.trim()) {
+		log.error(
+			'BOT_CONN is "webhook" but WEBHOOK_URL is missing! Please set it in your .env file'
+		);
+		process.exit(1);
+	}
+
+	const hasDbUrl = Boolean(process.env.DB_URL?.trim());
+	const hasDbKey = Boolean(process.env.DB_KEY?.trim());
+	if (hasDbUrl !== hasDbKey) {
+		log.warning('Incomplete Supabase config: both DB_URL and DB_KEY should be set together');
+	}
+
+	const dbDir = resolve(import.meta.dirname, '..', 'database');
+	mkdirSync(dbDir, { recursive: true });
 }
