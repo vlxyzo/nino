@@ -12,12 +12,7 @@ permissions:
 jobs:
   agent:
     runs-on: ubuntu-latest
-    if: >
-      (github.event_name == 'issue_comment' &&
-       contains(fromJSON('["vlxyzo","shosuc3ll"]'), github.event.comment.user.login) &&
-       contains(github.event.comment.body, '@cel')) ||
-      (github.event_name == 'pull_request' &&
-       contains(fromJSON('["vlxyzo","shosuc3ll"]'), github.event.pull_request.user.login))
+    if: (github.event_name == 'issue_comment' && (github.event.comment.user.login == 'vlxyzo' || github.event.comment.user.login == 'shosuc3ll') && contains(github.event.comment.body, '@cel')) || (github.event_name == 'pull_request' && (github.event.pull_request.user.login == 'vlxyzo' || github.event.pull_request.user.login == 'shosuc3ll'))
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -41,4 +36,3 @@ jobs:
           GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
           CELESTIA_PROMPT: ${{ secrets.CELESTIA_PROMPT }}
         run: node .github/scripts/cel-agent.mjs
-
