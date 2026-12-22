@@ -69,6 +69,7 @@ export function sys() {
 
 	const hasDbUrl = Boolean(process.env.DB_URL?.trim());
 	const hasDbKey = Boolean(process.env.DB_KEY?.trim());
+
 	if (hasDbUrl !== hasDbKey) {
 		log.warning('Incomplete Supabase config: both DB_URL and DB_KEY should be set together');
 	}

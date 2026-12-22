@@ -1,3 +1,4 @@
+// Created by @vlxyzo <github.com/vlxyzo>
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -519,10 +520,10 @@ async function main() {
 
 	const prompt = `${context}\n\n${mode}\n\nLatest request:\n${task}`;
 	const { model, text, prUrl } = await runAgent(prompt, { issueNumber: number, allowPr });
-
 	const prLine = prUrl && !text.includes(prUrl) ? `\n\nPR: ${prUrl}` : '';
 	const reply = `<!-- celestia-bot -->\n${text}${prLine}\n\n<sub>${model} · cel-agent</sub>`;
 	const cmd = isPr ? 'pr' : 'issue';
+
 	gh([cmd, 'comment', String(number), '--repo', repo, '--body', reply]);
 	console.log(`commented on #${number} via ${model}${prUrl ? ` (${prUrl})` : ''}`);
 }
