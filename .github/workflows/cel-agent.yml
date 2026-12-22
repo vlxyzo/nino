@@ -9,20 +9,26 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: cel-agent-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   agent:
     runs-on: ubuntu-latest
     if: (github.event_name == 'issue_comment' && (github.event.comment.user.login == 'vlxyzo' || github.event.comment.user.login == 'shosuc3ll') && contains(github.event.comment.body, '@cel')) || (github.event_name == 'pull_request' && (github.event.pull_request.user.login == 'vlxyzo' || github.event.pull_request.user.login == 'shosuc3ll'))
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v7
-
       - name: Generate app token
         id: app-token
         uses: actions/create-github-app-token@v2
         with:
           app-id: ${{ secrets.CEL_APP_ID }}
           private-key: ${{ secrets.CEL_APP_PRIVATE_KEY }}
+
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -32,6 +38,7 @@ jobs:
       - name: Run Celestia Agent
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BOT_SLUG: celestiaa-vl
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
           CELESTIA_PROMPT: ${{ secrets.CELESTIA_PROMPT }}
