@@ -23,7 +23,7 @@ if [ "$(id -u)" -ne 0 ] && [ -z "$TERMUX_VERSION" ] && [ "$IS_WINDOWS" = false ]
   if command -v sudo >/dev/null 2>&1; then
     SUDO="sudo"
   else
-    log_error "This script requires root or sudo access to install system packages"
+    log_error "This script requires ROOT or SUDO access to install system packages"
   fi
 fi
 

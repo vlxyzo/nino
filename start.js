@@ -5,7 +5,7 @@
  * Support     ::     https://saweria.co/vlxyzo
  */
 
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { log } from '#lib/logger.js';
 import { sys } from './script/sys.js';
@@ -87,7 +87,7 @@ class Manager {
 		if (this.isShutdown) return;
 		this.isShutdown = true;
 
-		log.warning(`${signal} triggered. Shutting down gracefully...`);
+		log.warning(`${signal} triggered. Shutting down...`);
 		this.stopGc();
 		this.clearRestartTimer();
 
