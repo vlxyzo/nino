@@ -8,8 +8,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
-  pull-requests: write
 
 jobs:
   agent:
@@ -22,7 +20,14 @@ jobs:
        contains(fromJSON('["vlxyzo","shosuc3ll"]'), github.event.pull_request.user.login))
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.CEL_APP_ID }}
+          private-key: ${{ secrets.CEL_APP_PRIVATE_KEY }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -31,7 +36,7 @@ jobs:
 
       - name: Run Celestia Agent
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
           CELESTIA_PROMPT: ${{ secrets.CELESTIA_PROMPT }}
