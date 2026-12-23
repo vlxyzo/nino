@@ -40,7 +40,7 @@ jobs:
       - name: Run Celestia Agent
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          BOT_SLUG: celestiaa-vl
+          BOT_SLUG: celestiaa-v1
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
           CELESTIA_PROMPT: ${{ secrets.CELESTIA_PROMPT }}

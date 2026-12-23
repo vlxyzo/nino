@@ -1,6 +1,7 @@
 /**
  * Nino Project — v0.9.5-alpha
- * Author      ::     Velix & Chelsea
+ * Author      ::     vlxyzo - shosuc3ll
+ * License     ::     MIT
  * Repository  ::     https://github.com/vlxyzo/nino
  * Support     ::     https://saweria.co/vlxyzo
  */
@@ -11,24 +12,7 @@ import { readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const crfMap = Object.freeze({
-	low: '35',
-	medium: '28',
-	high: '23',
-	ultra: '18',
-});
-
-const audCodec = Object.freeze({
-	mp3: 'libmp3lame',
-	aac: 'aac',
-	m4a: 'aac',
-	ogg: 'libopus',
-	opus: 'libopus',
-	wav: 'pcm_s16le',
-	flac: 'flac',
-});
-
-const audioEffects = Object.freeze({
+const aud_fx_map = Object.freeze({
 	bass: 'bass=g=8:f=110:w=0.6',
 	bassboost: 'bass=g=12:f=110:w=0.6',
 	nightcore: 'aresample=44100,asetrate=44100*1.25,aresample=44100,atempo=1.06',
@@ -46,19 +30,110 @@ const audioEffects = Object.freeze({
 	reverb: 'aecho=0.8:0.9:40|60:0.35|0.25',
 });
 
-const tempPrefix = 'vlxyzo_';
-const stderrLimit = 8_192;
-const stdoutLimit = 16 * 1024 * 1024;
-const defaultThreads = String(Math.max(1, Math.min(2, availableParallelism())));
+const aud_codecs = Object.freeze({
+	mp3: 'libmp3lame',
+	aac: 'aac',
+	m4a: 'aac',
+	ogg: 'libopus',
+	opus: 'libopus',
+	wav: 'pcm_s16le',
+	flac: 'flac',
+});
 
-const parseFps = raw => {
+const crf_map = Object.freeze({
+	low: '35',
+	medium: '28',
+	high: '23',
+	ultra: '18',
+});
+
+const anim_stc_passes = [
+	{ fps: 24, crf: 34, bitrate: '200k', maxrate: '260k', bufsize: '400k', cpuUsed: 4 },
+	{ fps: 18, crf: 42, bitrate: '110k', maxrate: '150k', bufsize: '220k', cpuUsed: 5 },
+	{ fps: 12, crf: 48, bitrate: '70k', maxrate: '95k', bufsize: '140k', cpuUsed: 6 },
+];
+
+const temp_prfx = 'vlxyzo_';
+const stderr_limit = 8_192;
+const stdout_limit = 16 * 1024 * 1024;
+const tgmax_bytes = 48 * 1024 * 1024;
+const dflt_threads = String(Math.max(1, Math.min(2, availableParallelism())));
+const ext_re = /^[a-z0-9]{1,8}$/;
+const static_stc_q = [82, 58, 40];
+
+function makeError(message, code) {
+	const err = new Error(message);
+	err.code = code;
+	return err;
+}
+
+function assertExt(ext) {
+	const clean = String(ext).toLowerCase();
+	if (!ext_re.test(clean)) throw new Error(`Invalid file extension: ${ext}`);
+	return clean;
+}
+
+function validateInput(input, label = 'FFmpeg') {
+	if (typeof input === 'string') {
+		if (!input.trim()) throw new Error(`Empty file path provided to ${label}`);
+		return true;
+	}
+
+	if (!Buffer.isBuffer(input) || input.length === 0) {
+		throw new Error(`Invalid or empty input provided to ${label}`);
+	}
+
+	return false;
+}
+
+function parseFps(raw) {
 	if (!raw || typeof raw !== 'string') return 0;
 	const [num, den] = raw.split('/').map(Number);
 	if (!num || !den) return 0;
 	return Math.round((num / den) * 100) / 100;
-};
+}
 
-export const AUDIO_EFFECTS = Object.freeze(Object.keys(audioEffects));
+function parseBitrateBps(value, fallback = 96_000) {
+	if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+	const match = String(value ?? '')
+		.trim()
+		.toLowerCase()
+		.match(/^(\d+(?:\.\d+)?)([km])?$/);
+
+	if (!match) return fallback;
+	const mult = match[2] === 'm' ? 1_000_000 : match[2] === 'k' ? 1_000 : 1;
+	return Math.round(Number(match[1]) * mult);
+}
+
+function audioOutputArgs(ext, bitrate) {
+	const args = ['-c:a', aud_codecs[ext]];
+	if (ext === 'mp3' || ext === 'aac' || ext === 'm4a') {
+		args.push('-b:a', String(bitrate ?? '128k'));
+	} else if (ext === 'ogg' || ext === 'opus') {
+		args.push('-b:a', String(bitrate ?? '96k'));
+	}
+
+	if (ext === 'm4a') args.push('-movflags', '+faststart');
+	return args;
+}
+
+function buildAtempoChain(speed) {
+	const parts = [];
+	let remaining = speed;
+
+	while (remaining > 2) {
+		parts.push('atempo=2');
+		remaining /= 2;
+	}
+
+	while (remaining < 0.5) {
+		parts.push('atempo=0.5');
+		remaining /= 0.5;
+	}
+
+	parts.push(`atempo=${remaining.toFixed(4)}`);
+	return parts.join(',');
+}
 
 export class FFmpegEngine {
 	#ffmpegPath;
@@ -76,10 +151,10 @@ export class FFmpegEngine {
 		this.#ffmpegPath = options.customFfmpegPath ?? 'ffmpeg';
 		this.#ffprobePath = options.customFfprobePath ?? 'ffprobe';
 		this.#defaultTimeout = options.timeoutMs ?? 60_000;
-		this.#threads = String(options.threads ?? defaultThreads);
+		this.#threads = String(options.threads ?? dflt_threads);
 		this.#maxConcurrency = Math.max(1, Number(options.maxConcurrency) || 1);
 		this.#maxQueue = Math.max(1, Number(options.maxQueue) || 12);
-		this.#maxStdoutBytes = Math.max(1024, Number(options.maxStdoutBytes) || stdoutLimit);
+		this.#maxStdoutBytes = Math.max(1024, Number(options.maxStdoutBytes) || stdout_limit);
 	}
 
 	get stats() {
@@ -93,7 +168,9 @@ export class FFmpegEngine {
 
 	#enqueue(fn, signal) {
 		if (signal?.aborted) {
-			return Promise.reject(signal.reason ?? new Error('FFmpeg task aborted'));
+			return Promise.reject(
+				signal.reason ?? makeError('FFmpeg task aborted', 'FFMPEG_ABORTED')
+			);
 		}
 
 		return new Promise((resolve, reject) => {
@@ -103,9 +180,7 @@ export class FFmpegEngine {
 			}
 
 			if (this.#queue.length >= this.#maxQueue) {
-				const err = new Error('FFmpeg queue is full, please try again shortly');
-				err.code = 'FFMPEG_BUSY';
-				reject(err);
+				reject(makeError('FFmpeg queue is full, please try again shortly', 'FFMPEG_BUSY'));
 				return;
 			}
 
@@ -114,10 +189,12 @@ export class FFmpegEngine {
 				item.onAbort = () => {
 					const idx = this.#queue.indexOf(item);
 					if (idx !== -1) this.#queue.splice(idx, 1);
-					reject(signal.reason ?? new Error('FFmpeg task aborted'));
+					reject(signal.reason ?? makeError('FFmpeg task aborted', 'FFMPEG_ABORTED'));
 				};
+
 				signal.addEventListener('abort', item.onAbort, { once: true });
 			}
+
 			this.#queue.push(item);
 		});
 	}
@@ -139,10 +216,14 @@ export class FFmpegEngine {
 			if (item.signal && item.onAbort) {
 				item.signal.removeEventListener('abort', item.onAbort);
 			}
+
 			if (item.signal?.aborted) {
-				item.reject(item.signal.reason ?? new Error('FFmpeg task aborted'));
+				item.reject(
+					item.signal.reason ?? makeError('FFmpeg task aborted', 'FFMPEG_ABORTED')
+				);
 				continue;
 			}
+
 			this.#runTask(item.fn, item.resolve, item.reject);
 		}
 	}
@@ -157,13 +238,14 @@ export class FFmpegEngine {
 
 		return new Promise((resolve, reject) => {
 			if (signal?.aborted) {
-				reject(signal.reason ?? new Error(`${bin} aborted`));
+				reject(signal.reason ?? makeError(`${bin} aborted`, 'FFMPEG_ABORTED'));
 				return;
 			}
 
 			const child = spawn(bin, args, {
 				stdio: ['ignore', captureStdout ? 'pipe' : 'ignore', 'pipe'],
 			});
+
 			this.#children.add(child);
 
 			const stdoutChunks = [];
@@ -190,7 +272,7 @@ export class FFmpegEngine {
 			const onAbort = signal
 				? () => {
 						child.kill('SIGKILL');
-						fail(signal.reason ?? new Error(`${bin} aborted`));
+						fail(signal.reason ?? makeError(`${bin} aborted`, 'FFMPEG_ABORTED'));
 					}
 				: null;
 
@@ -200,32 +282,48 @@ export class FFmpegEngine {
 
 			const timer = setTimeout(() => {
 				child.kill('SIGKILL');
-				fail(new Error(`${bin} timed out after ${timeoutMs}ms`));
+				fail(makeError(`${bin} timed out after ${timeoutMs}ms`, 'FFMPEG_TIMEOUT'));
 			}, timeoutMs);
 
 			if (captureStdout && child.stdout) {
 				child.stdout.on('data', chunk => {
+					if (settled) return;
 					stdoutBytes += chunk.length;
+
 					if (stdoutBytes > maxStdoutBytes) {
 						child.kill('SIGKILL');
-						fail(new Error(`${bin} stdout exceeded ${maxStdoutBytes} bytes`));
+						fail(
+							makeError(
+								`${bin} stdout exceeded ${maxStdoutBytes} bytes`,
+								'FFMPEG_STDOUT_LIMIT'
+							)
+						);
 						return;
 					}
+
 					stdoutChunks.push(chunk);
 				});
 			}
 
 			if (child.stderr) {
 				child.stderr.on('data', chunk => {
+					if (settled) return;
 					stderrChunks.push(chunk);
 					stderrBytes += chunk.length;
-					while (stderrBytes > stderrLimit && stderrChunks.length > 1) {
+
+					while (stderrBytes > stderr_limit && stderrChunks.length > 1) {
 						stderrBytes -= stderrChunks.shift().length;
+					}
+
+					if (stderrBytes > stderr_limit) {
+						const tail = stderrChunks[0].subarray(-stderr_limit);
+						stderrChunks[0] = tail;
+						stderrBytes = tail.length;
 					}
 				});
 			}
 
-			child.on('error', err => fail(new Error(`Failed to start ${bin}: ${err.message}`)));
+			child.on('error', fail);
 
 			child.on('close', (code, sig) => {
 				if (settled) return;
@@ -239,63 +337,88 @@ export class FFmpegEngine {
 
 				const stderrMsg = Buffer.concat(stderrChunks).toString('utf8').trim();
 				reject(
-					new Error(
-						`${bin} failed (${code ?? 'NULL'}/${sig ?? 'NO_SIGNAL'}): ${stderrMsg}`
+					makeError(
+						`${bin} failed (${code ?? 'NULL'}/${sig ?? 'NO_SIGNAL'}): ${stderrMsg}`,
+						'FFMPEG_EXIT'
 					)
 				);
 			});
 		});
 	}
 
-	async #outputSize(res) {
-		if (Buffer.isBuffer(res)) return res.length;
-		const info = await stat(res);
-		return info.size;
+	#runFfmpeg(args, options = {}) {
+		return this.#spawn(
+			this.#ffmpegPath,
+			['-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', this.#threads, ...args],
+			options
+		);
 	}
 
-	async #process(input, inputExt, outputExt, buildArgs, options = {}) {
-		const isPath = typeof input === 'string';
-		if (!isPath && (!Buffer.isBuffer(input) || input.length === 0)) {
-			throw new Error('Invalid or empty input provided to FFmpeg');
-		}
+	async #withTempJob(inputs, outputExt, task, options = {}) {
+		const specs = inputs.map(({ input, ext = 'tmp', prefix = 'in' }) => ({
+			input,
+			ext: assertExt(ext),
+			prefix,
+			isPath: validateInput(input),
+		}));
 
-		const { timeoutMs, signal, outputPath: customOut, returnPath = false } = options;
+		const safeOutExt = assertExt(outputExt);
+		const { signal, outputPath: customOut, returnPath = false } = options;
 
 		return this.#enqueue(async () => {
 			const id = randomUUID();
-			const inPath = isPath ? input : join(tmpdir(), `${tempPrefix}in_${id}.${inputExt}`);
-			const outPath = customOut ?? join(tmpdir(), `${tempPrefix}out_${id}.${outputExt}`);
+			const paths = specs.map(spec =>
+				spec.isPath
+					? spec.input
+					: join(tmpdir(), `${temp_prfx}${spec.prefix}_${id}.${spec.ext}`)
+			);
+
+			const outPath = customOut ?? join(tmpdir(), `${temp_prfx}out_${id}.${safeOutExt}`);
 			let keepOutput = returnPath || Boolean(customOut);
 
 			try {
-				if (!isPath) await writeFile(inPath, input);
+				const writes = [];
+				for (let i = 0; i < specs.length; i++) {
+					if (!specs[i].isPath) writes.push(writeFile(paths[i], specs[i].input));
+				}
 
-				const args = [
-					'-hide_banner',
-					'-loglevel',
-					'error',
-					'-nostdin',
-					'-threads',
-					this.#threads,
-					...buildArgs(inPath, outPath),
-				];
+				if (writes.length) await Promise.all(writes);
 
-				await this.#spawn(this.#ffmpegPath, args, {
-					timeoutMs: timeoutMs ?? this.#defaultTimeout,
-					signal,
-				});
+				const result = await task(paths, outPath);
+				if (result !== undefined) {
+					keepOutput = false;
+					return result;
+				}
 
 				return keepOutput ? outPath : await readFile(outPath);
 			} catch (err) {
 				keepOutput = false;
 				throw err;
 			} finally {
-				const jobs = [];
-				if (!isPath) jobs.push(unlink(inPath));
-				if (!keepOutput) jobs.push(unlink(outPath));
-				if (jobs.length) await Promise.allSettled(jobs);
+				const removals = [];
+				for (let i = 0; i < specs.length; i++) {
+					if (!specs[i].isPath) removals.push(unlink(paths[i]));
+				}
+
+				if (!keepOutput) removals.push(unlink(outPath));
+				if (removals.length) await Promise.allSettled(removals);
 			}
 		}, signal);
+	}
+
+	#process(input, inputExt, outputExt, buildArgs, options = {}) {
+		const timeoutMs = options.timeoutMs ?? this.#defaultTimeout;
+		return this.#withTempJob(
+			[{ input, ext: inputExt }],
+			outputExt,
+			async ([inPath], outPath) => {
+				await this.#runFfmpeg(buildArgs(inPath, outPath), {
+					timeoutMs,
+					signal: options.signal,
+				});
+			},
+			options
+		);
 	}
 
 	async cleanupTemp(maxAgeMs = 30 * 60_000) {
@@ -309,12 +432,13 @@ export class FFmpegEngine {
 				files
 					.filter(
 						name =>
-							name.startsWith(`${tempPrefix}in_`) ||
-							name.startsWith(`${tempPrefix}out_`)
+							name.startsWith(`${temp_prfx}in_`) ||
+							name.startsWith(`${temp_prfx}out_`)
 					)
 					.map(async name => {
 						const fullPath = join(dir, name);
 						const info = await stat(fullPath);
+
 						if (now - info.mtimeMs > maxAgeMs) {
 							await unlink(fullPath);
 							removed++;
@@ -332,9 +456,8 @@ export class FFmpegEngine {
 			if (item.signal && item.onAbort) {
 				item.signal.removeEventListener('abort', item.onAbort);
 			}
-			const err = new Error('FFmpeg engine shutting down');
-			err.code = 'FFMPEG_SHUTDOWN';
-			item.reject(err);
+
+			item.reject(makeError('FFmpeg engine shutting down', 'FFMPEG_SHUTDOWN'));
 		}
 
 		for (const child of this.#children) {
@@ -346,13 +469,8 @@ export class FFmpegEngine {
 	}
 
 	async probe(input, options = {}) {
-		const isPath = typeof input === 'string';
-		if (!isPath && (!Buffer.isBuffer(input) || input.length === 0)) {
-			throw new Error('Invalid or empty input provided to ffprobe');
-		}
-
-		const id = randomUUID();
-		const inPath = isPath ? input : join(tmpdir(), `${tempPrefix}in_${id}.tmp`);
+		const isPath = validateInput(input, 'ffprobe');
+		const inPath = isPath ? input : join(tmpdir(), `${temp_prfx}in_${randomUUID()}.tmp`);
 
 		try {
 			if (!isPath) await writeFile(inPath, input);
@@ -392,7 +510,7 @@ export class FFmpegEngine {
 		}
 	}
 
-	async toVoice(input, options = {}) {
+	toVoice(input, options = {}) {
 		return this.#process(
 			input,
 			'tmp',
@@ -402,6 +520,8 @@ export class FFmpegEngine {
 				'-i',
 				inPath,
 				'-vn',
+				'-sn',
+				'-dn',
 				'-ac',
 				'1',
 				'-ar',
@@ -424,90 +544,99 @@ export class FFmpegEngine {
 		);
 	}
 
-	async toSticker(input, isAnimated = false, options = {}) {
+	toSticker(input, isAnimated = false, options = {}) {
 		if (isAnimated) {
 			const maxSec = Math.min(3, Math.max(0.1, Number(options.duration) || 3));
-			const runPass = (fps, crf, bitrate, maxrate, bufsize, cpuUsed) =>
-				this.#process(
-					input,
-					'mp4',
-					'webm',
-					(inPath, outPath) => [
-						'-y',
-						'-i',
-						inPath,
-						'-t',
-						String(maxSec),
-						'-an',
-						'-c:v',
-						'libvpx-vp9',
-						'-pix_fmt',
-						'yuva420p',
-						'-vf',
-						`fps=${fps},scale='if(gt(iw,ih),512,-2)':'if(gt(iw,ih),-2,512)'`,
-						'-deadline',
-						'good',
-						'-cpu-used',
-						String(cpuUsed),
-						'-row-mt',
-						'1',
-						'-crf',
-						String(crf),
-						'-b:v',
-						bitrate,
-						'-maxrate',
-						maxrate,
-						'-bufsize',
-						bufsize,
-						'-auto-alt-ref',
-						'0',
-						outPath,
-					],
-					{ ...options, timeoutMs: options.timeoutMs ?? 90_000 }
-				);
+			const timeoutMs = options.timeoutMs ?? 90_000;
 
-			let res = await runPass(24, 34, '200k', '260k', '400k', 4);
-			if ((await this.#outputSize(res)) > 256 * 1024) {
-				if (typeof res === 'string' && !options.outputPath)
-					await unlink(res).catch(() => {});
-				res = await runPass(18, 42, '110k', '150k', '220k', 5);
-			}
-			return res;
-		}
-
-		const runStatic = quality =>
-			this.#process(
-				input,
-				'png',
-				'webp',
-				(inPath, outPath) => [
-					'-y',
-					'-i',
-					inPath,
-					'-c:v',
-					'libwebp',
-					'-lossless',
-					'0',
-					'-q:v',
-					String(quality),
-					'-compression_level',
-					'4',
-					'-vf',
-					"scale='if(gt(iw,ih),512,-2)':'if(gt(iw,ih),-2,512)'",
-					outPath,
-				],
-				{ ...options, timeoutMs: options.timeoutMs ?? 30_000 }
+			return this.#withTempJob(
+				[{ input, ext: 'tmp' }],
+				'webm',
+				async ([inPath], outPath) => {
+					for (const pass of anim_stc_passes) {
+						await this.#runFfmpeg(
+							[
+								'-y',
+								'-i',
+								inPath,
+								'-t',
+								String(maxSec),
+								'-an',
+								'-sn',
+								'-dn',
+								'-c:v',
+								'libvpx-vp9',
+								'-pix_fmt',
+								'yuva420p',
+								'-vf',
+								`fps=${pass.fps},scale='if(gt(iw,ih),512,-2)':'if(gt(iw,ih),-2,512)'`,
+								'-deadline',
+								'good',
+								'-cpu-used',
+								String(pass.cpuUsed),
+								'-row-mt',
+								'1',
+								'-crf',
+								String(pass.crf),
+								'-b:v',
+								pass.bitrate,
+								'-maxrate',
+								pass.maxrate,
+								'-bufsize',
+								pass.bufsize,
+								'-auto-alt-ref',
+								'0',
+								outPath,
+							],
+							{ timeoutMs, signal: options.signal }
+						);
+						if ((await stat(outPath)).size <= 256 * 1024) break;
+					}
+				},
+				options
 			);
-
-		let res = await runStatic(82);
-		if ((await this.#outputSize(res)) > 512 * 1024) {
-			if (typeof res === 'string' && !options.outputPath) await unlink(res).catch(() => {});
-			res = await runStatic(58);
 		}
-		return res;
+
+		const timeoutMs = options.timeoutMs ?? 30_000;
+		return this.#withTempJob(
+			[{ input, ext: 'tmp' }],
+			'webp',
+			async ([inPath], outPath) => {
+				for (const quality of static_stc_q) {
+					await this.#runFfmpeg(
+						[
+							'-y',
+							'-i',
+							inPath,
+							'-frames:v',
+							'1',
+							'-c:v',
+							'libwebp',
+							'-lossless',
+							'0',
+							'-q:v',
+							String(quality),
+							'-compression_level',
+							'4',
+							'-vf',
+							"scale='if(gt(iw,ih),512,-2)':'if(gt(iw,ih),-2,512)'",
+							outPath,
+						],
+						{ timeoutMs, signal: options.signal }
+					);
+					if ((await stat(outPath)).size <= 512 * 1024) break;
+				}
+			},
+			options
+		);
 	}
 
-	async toTelescope(input, options = {}) {
+	toTelescope(input, options = {}) {
+		const size = Math.min(
+			640,
+			Math.max(128, Math.round((Number(options.size) || 384) / 2) * 2)
+		);
+
 		return this.#process(
 			input,
 			'mp4',
@@ -519,9 +648,11 @@ export class FFmpegEngine {
 				'-t',
 				'60',
 				'-vf',
-				"crop=w='min(iw,ih)':h='min(iw,ih)',scale=384:384",
+				`crop=w='min(iw,ih)':h='min(iw,ih)',scale=${size}:${size}`,
 				'-c:v',
 				'libx264',
+				'-profile:v',
+				'main',
 				'-pix_fmt',
 				'yuv420p',
 				'-preset',
@@ -542,8 +673,8 @@ export class FFmpegEngine {
 		);
 	}
 
-	async compressVideo(input, quality = 'medium', options = {}) {
-		const crf = crfMap[quality] ?? crfMap.medium;
+	compressVideo(input, quality = 'medium', options = {}) {
+		const crf = crf_map[quality] ?? crf_map.medium;
 		const maxWidth = Math.max(320, Number(options.maxWidth) || 1280);
 		const preset = options.preset ?? (quality === 'low' ? 'superfast' : 'veryfast');
 
@@ -577,18 +708,110 @@ export class FFmpegEngine {
 		);
 	}
 
-	async toMP3(input, bitrate = '192k', options = {}) {
+	compressToSize(input, maxBytes = tgmax_bytes, options = {}) {
+		const targetBytes = Math.max(64 * 1024, Number(maxBytes) || tgmax_bytes);
+		const timeoutMs = options.timeoutMs ?? 240_000;
+
+		return this.#withTempJob(
+			[{ input, ext: 'mp4' }],
+			'mp4',
+			async ([inPath], outPath) => {
+				const meta = await this.probe(inPath, { signal: options.signal });
+
+				if (meta.duration <= 0) {
+					throw makeError(
+						'Cannot estimate target bitrate: unknown duration',
+						'FFMPEG_PROBE_ERROR'
+					);
+				}
+
+				if (
+					!options.outputPath &&
+					!options.returnPath &&
+					meta.size > 0 &&
+					meta.size <= targetBytes &&
+					meta.videoCodec === 'h264' &&
+					meta.format?.includes('mp4')
+				) {
+					return typeof input === 'string' ? readFile(inPath) : input;
+				}
+
+				const totalBps = Math.floor((targetBytes * 8 * 0.92) / meta.duration);
+
+				if (totalBps <= 48_000) {
+					throw makeError(
+						'Target size is too small for this video duration',
+						'FFMPEG_TARGET_TOO_SMALL'
+					);
+				}
+
+				let audioBps = 0;
+				if (meta.hasAudio) {
+					const requested = parseBitrateBps(options.bitrate, 96_000);
+					audioBps =
+						totalBps <= requested + 80_000
+							? totalBps <= 120_000
+								? 32_000
+								: 48_000
+							: requested;
+				}
+
+				const videoBps = Math.max(80_000, Math.min(8_000_000, totalBps - audioBps));
+				const vKbps = Math.floor(videoBps / 1000);
+				const maxWidth = options.maxWidth
+					? Math.max(320, Number(options.maxWidth))
+					: vKbps >= 800
+						? 1280
+						: vKbps >= 400
+							? 854
+							: 640;
+
+				const args = [
+					'-y',
+					'-i',
+					inPath,
+					'-vf',
+					`scale='trunc(min(${maxWidth},iw)/2)*2':-2`,
+					'-c:v',
+					'libx264',
+					'-pix_fmt',
+					'yuv420p',
+					'-preset',
+					options.preset ?? 'veryfast',
+					'-b:v',
+					`${vKbps}k`,
+					'-maxrate',
+					`${Math.floor(vKbps * 1.2)}k`,
+					'-bufsize',
+					`${vKbps * 2}k`,
+				];
+
+				if (meta.hasAudio) {
+					args.push('-c:a', 'aac', '-b:a', `${Math.floor(audioBps / 1000)}k`);
+					if (audioBps <= 32_000) args.push('-ac', '1');
+				} else {
+					args.push('-an');
+				}
+
+				args.push('-movflags', '+faststart', outPath);
+				await this.#runFfmpeg(args, { timeoutMs, signal: options.signal });
+			},
+			options
+		);
+	}
+
+	toMP3(input, bitrate = '192k', options = {}) {
 		return this.#process(
 			input,
 			'tmp',
 			'mp3',
 			(inPath, outPath) => {
 				const args = ['-y', '-i', inPath, '-vn', '-c:a', 'libmp3lame'];
-				if (!bitrate || bitrate === 'vbr') {
-					args.push('-q:a', '2');
-				} else {
-					args.push('-b:a', String(bitrate));
-				}
+
+				args.push(
+					...(!bitrate || bitrate === 'vbr' ? ['-q:a', '2'] : ['-b:a', String(bitrate)])
+				);
+
 				args.push(outPath);
 				return args;
 			},
@@ -596,10 +819,9 @@ export class FFmpegEngine {
 		);
 	}
 
-	async extractAudio(input, format = 'mp3', options = {}) {
+	extractAudio(input, format = 'mp3', options = {}) {
 		const ext = String(format).toLowerCase();
-		const codec = audCodec[ext];
-		if (!codec) {
+		if (!Object.hasOwn(aud_codecs, ext)) {
 			throw new Error(`Unsupported audio format: ${format}`);
 		}
 
@@ -607,59 +829,105 @@ export class FFmpegEngine {
 			input,
 			'tmp',
 			ext,
-			(inPath, outPath) => {
-				const args = ['-y', '-i', inPath, '-vn', '-c:a', codec];
-				if (ext === 'mp3' || ext === 'aac' || ext === 'm4a') {
-					args.push('-b:a', String(options.bitrate ?? '128k'));
-				} else if (ext === 'ogg' || ext === 'opus') {
-					args.push('-b:a', String(options.bitrate ?? '96k'));
-				}
-				if (ext === 'm4a') args.push('-movflags', '+faststart');
-				args.push(outPath);
-				return args;
-			},
+			(inPath, outPath) => [
+				'-y',
+				'-i',
+				inPath,
+				'-vn',
+				...audioOutputArgs(ext, options.bitrate),
+				outPath,
+			],
 			{ ...options, timeoutMs: options.timeoutMs ?? 90_000 }
 		);
 	}
 
-	async audioEffect(input, effect, options = {}) {
+	audioEffect(input, effect, options = {}) {
 		const key = String(effect).toLowerCase();
-		const filter = audioEffects[key];
+		const filter = aud_fx_map[key];
 		if (!filter) {
 			throw new Error(`Unsupported audio effect: ${effect}`);
 		}
 
 		const ext = String(options.format ?? 'mp3').toLowerCase();
-		const codec = audCodec[ext];
-		if (!codec) {
+		if (!Object.hasOwn(aud_codecs, ext)) {
 			throw new Error(`Unsupported audio format: ${ext}`);
 		}
 
-		const maxSec =
-			key === 'reverse' ? Math.min(180, Number(options.duration) || 180) : options.duration;
+		const limit =
+			key === 'reverse'
+				? Math.min(180, Number(options.duration) || 180)
+				: Number(options.duration) || 0;
 
 		return this.#process(
 			input,
 			'tmp',
 			ext,
 			(inPath, outPath) => {
-				const args = ['-y', '-i', inPath, '-vn'];
-				if (maxSec) args.push('-t', String(maxSec));
-				args.push('-af', filter, '-c:a', codec);
-				if (ext === 'mp3' || ext === 'aac' || ext === 'm4a') {
-					args.push('-b:a', String(options.bitrate ?? '128k'));
-				} else if (ext === 'ogg' || ext === 'opus') {
-					args.push('-b:a', String(options.bitrate ?? '96k'));
-				}
-				if (ext === 'm4a') args.push('-movflags', '+faststart');
-				args.push(outPath);
+				const args = ['-y'];
+				if (key === 'reverse') args.push('-t', String(limit));
+				args.push('-i', inPath, '-vn');
+				if (key !== 'reverse' && limit > 0) args.push('-t', String(limit));
+				args.push('-af', filter, ...audioOutputArgs(ext, options.bitrate), outPath);
 				return args;
 			},
 			{ ...options, timeoutMs: options.timeoutMs ?? 90_000 }
 		);
 	}
 
-	async gifToMp4(input, options = {}) {
+	changeSpeed(input, factor = 1.5, options = {}) {
+		const speed = Number(factor);
+		if (!Number.isFinite(speed) || speed < 0.25 || speed > 4) {
+			throw new Error('Speed factor must be between 0.25 and 4');
+		}
+
+		const ext = assertExt(options.ext ?? 'mp4');
+		const isAudio = Object.hasOwn(aud_codecs, ext);
+
+		return this.#process(
+			input,
+			ext,
+			ext,
+			(inPath, outPath) => {
+				const args = ['-y', '-i', inPath];
+				if (isAudio) {
+					args.push(
+						'-vn',
+						'-af',
+						buildAtempoChain(speed),
+						...audioOutputArgs(ext, options.bitrate),
+						outPath
+					);
+					return args;
+				}
+
+				args.push(
+					'-vf',
+					`setpts=${(1 / speed).toFixed(5)}*PTS`,
+					'-af',
+					buildAtempoChain(speed),
+					'-c:v',
+					'libx264',
+					'-pix_fmt',
+					'yuv420p',
+					'-preset',
+					options.preset ?? 'veryfast',
+					'-crf',
+					'24',
+					'-c:a',
+					'aac',
+					'-b:a',
+					String(options.bitrate ?? '96k')
+				);
+
+				if (ext === 'mp4' || ext === 'mov') args.push('-movflags', '+faststart');
+				args.push(outPath);
+				return args;
+			},
+			{ ...options, timeoutMs: options.timeoutMs ?? 120_000 }
+		);
+	}
+
+	gifToMp4(input, options = {}) {
 		return this.#process(
 			input,
 			'gif',
@@ -687,11 +955,11 @@ export class FFmpegEngine {
 		);
 	}
 
-	async toGif(input, options = {}) {
+	toGif(input, options = {}) {
 		const width = Math.min(480, Math.max(120, Number(options.width) || 320));
 		const fps = Math.min(20, Math.max(5, Number(options.fps) || 12));
 		const duration = Math.min(15, Math.max(1, Number(options.duration) || 10));
-		const vf = `fps=${fps},scale='min(${width},iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3`;
+		const vf = `fps=${fps},scale='min(${width},iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3`;
 
 		return this.#process(
 			input,
@@ -712,8 +980,8 @@ export class FFmpegEngine {
 		);
 	}
 
-	async trim(input, start = 0, duration = null, options = {}) {
-		const ext = String(options.ext ?? 'mp4').toLowerCase();
+	trim(input, start = 0, duration = null, options = {}) {
+		const ext = assertExt(options.ext ?? 'mp4');
 		const reencode = Boolean(options.reencode);
 		const safeStart = Math.max(0, Number(start) || 0);
 
@@ -726,6 +994,7 @@ export class FFmpegEngine {
 				if (duration !== null && duration !== undefined && Number(duration) > 0) {
 					args.push('-t', String(Number(duration)));
 				}
+
 				if (reencode) {
 					args.push(
 						'-c:v',
@@ -742,7 +1011,8 @@ export class FFmpegEngine {
 				} else {
 					args.push('-c', 'copy', '-avoid_negative_ts', 'make_zero');
 				}
-				if (ext === 'mp4') args.push('-movflags', '+faststart');
+
+				if (ext === 'mp4' || ext === 'mov') args.push('-movflags', '+faststart');
 				args.push(outPath);
 				return args;
 			},
@@ -750,15 +1020,15 @@ export class FFmpegEngine {
 		);
 	}
 
-	async removeAudio(input, options = {}) {
-		const ext = String(options.ext ?? 'mp4').toLowerCase();
+	removeAudio(input, options = {}) {
+		const ext = assertExt(options.ext ?? 'mp4');
 		return this.#process(
 			input,
 			ext,
 			ext,
 			(inPath, outPath) => {
 				const args = ['-y', '-i', inPath, '-c:v', 'copy', '-an'];
-				if (ext === 'mp4') args.push('-movflags', '+faststart');
+				if (ext === 'mp4' || ext === 'mov') args.push('-movflags', '+faststart');
 				args.push(outPath);
 				return args;
 			},
@@ -766,40 +1036,17 @@ export class FFmpegEngine {
 		);
 	}
 
-	async mergeAudio(videoInput, audioInput, options = {}) {
-		const isVidPath = typeof videoInput === 'string';
-		const isAudPath = typeof audioInput === 'string';
-		if (!isVidPath && (!Buffer.isBuffer(videoInput) || videoInput.length === 0)) {
-			throw new Error('Invalid or empty video input');
-		}
-		if (!isAudPath && (!Buffer.isBuffer(audioInput) || audioInput.length === 0)) {
-			throw new Error('Invalid or empty audio input');
-		}
-
-		const { timeoutMs, signal, outputPath: customOut, returnPath = false } = options;
-
-		return this.#enqueue(async () => {
-			const id = randomUUID();
-			const vidPath = isVidPath ? videoInput : join(tmpdir(), `${tempPrefix}in_v_${id}.mp4`);
-			const audPath = isAudPath ? audioInput : join(tmpdir(), `${tempPrefix}in_a_${id}.tmp`);
-			const outPath = customOut ?? join(tmpdir(), `${tempPrefix}out_${id}.mp4`);
-			let keepOutput = returnPath || Boolean(customOut);
-
-			try {
-				const writes = [];
-				if (!isVidPath) writes.push(writeFile(vidPath, videoInput));
-				if (!isAudPath) writes.push(writeFile(audPath, audioInput));
-				if (writes.length) await Promise.all(writes);
-
-				await this.#spawn(
-					this.#ffmpegPath,
+	mergeAudio(videoInput, audioInput, options = {}) {
+		const timeoutMs = options.timeoutMs ?? 90_000;
+		return this.#withTempJob(
+			[
+				{ input: videoInput, ext: 'mp4', prefix: 'in_v' },
+				{ input: audioInput, ext: 'tmp', prefix: 'in_a' },
+			],
+			'mp4',
+			async ([vidPath, audPath], outPath) => {
+				await this.#runFfmpeg(
 					[
-						'-hide_banner',
-						'-loglevel',
-						'error',
-						'-nostdin',
-						'-threads',
-						this.#threads,
 						'-y',
 						'-i',
 						vidPath,
@@ -820,31 +1067,22 @@ export class FFmpegEngine {
 						'+faststart',
 						outPath,
 					],
-					{ timeoutMs: timeoutMs ?? 90_000, signal }
+					{ timeoutMs, signal: options.signal }
 				);
-
-				return keepOutput ? outPath : await readFile(outPath);
-			} catch (err) {
-				keepOutput = false;
-				throw err;
-			} finally {
-				const jobs = [];
-				if (!isVidPath) jobs.push(unlink(vidPath));
-				if (!isAudPath) jobs.push(unlink(audPath));
-				if (!keepOutput) jobs.push(unlink(outPath));
-				if (jobs.length) await Promise.allSettled(jobs);
-			}
-		}, signal);
+			},
+			options
+		);
 	}
 
-	async getThumbnail(input, timestampSeconds = 1, options = {}) {
+	getThumbnail(input, timestampSeconds = 1, options = {}) {
 		const safeTs = Math.max(0, Number(timestampSeconds) || 0);
-		const captureAt = sec =>
-			this.#process(
-				input,
-				'mp4',
-				'jpg',
-				(inPath, outPath) => [
+		const timeoutMs = options.timeoutMs ?? 30_000;
+
+		return this.#withTempJob(
+			[{ input, ext: 'mp4' }],
+			'jpg',
+			async ([inPath], outPath) => {
+				const buildArgs = sec => [
 					'-y',
 					'-ss',
 					String(sec),
@@ -857,21 +1095,26 @@ export class FFmpegEngine {
 					'-q:v',
 					'3',
 					outPath,
-				],
-				{ ...options, timeoutMs: options.timeoutMs ?? 30_000 }
-			);
+				];
 
-		try {
-			return await captureAt(safeTs);
-		} catch (err) {
-			if (safeTs > 0 && (err?.code === 'ENOENT' || /FFmpeg failed/i.test(err?.message))) {
-				return await captureAt(0);
-			}
-			throw err;
-		}
+				try {
+					await this.#runFfmpeg(buildArgs(safeTs), { timeoutMs, signal: options.signal });
+					await stat(outPath);
+				} catch (err) {
+					if (safeTs === 0 || (err?.code !== 'ENOENT' && err?.code !== 'FFMPEG_EXIT')) {
+						throw err;
+					}
+
+					await this.#runFfmpeg(buildArgs(0), { timeoutMs, signal: options.signal });
+				}
+			},
+			options
+		);
 	}
 
-	async customRun(args, timeoutOrOptions = {}, captureStdout = true) {
+	customRun(args, timeoutOrOptions = {}, captureStdout = true) {
+		if (!Array.isArray(args)) throw new TypeError('Args must be an array');
+
 		const opts =
 			typeof timeoutOrOptions === 'number'
 				? { timeoutMs: timeoutOrOptions, captureStdout }
@@ -879,28 +1122,17 @@ export class FFmpegEngine {
 
 		return this.#enqueue(
 			() =>
-				this.#spawn(
-					this.#ffmpegPath,
-					[
-						'-hide_banner',
-						'-loglevel',
-						'error',
-						'-nostdin',
-						'-threads',
-						this.#threads,
-						...args,
-					],
-					{
-						timeoutMs: opts.timeoutMs ?? this.#defaultTimeout,
-						captureStdout: opts.captureStdout,
-						maxStdoutBytes: opts.maxStdoutBytes,
-						signal: opts.signal,
-					}
-				),
+				this.#runFfmpeg(args, {
+					timeoutMs: opts.timeoutMs ?? this.#defaultTimeout,
+					captureStdout: opts.captureStdout,
+					maxStdoutBytes: opts.maxStdoutBytes,
+					signal: opts.signal,
+				}),
 			opts.signal
 		);
 	}
 }
 
+export const aud_fx = Object.freeze(Object.keys(aud_fx_map));
 export const ffmpeg = new FFmpegEngine();
 export default ffmpeg;

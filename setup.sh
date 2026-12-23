@@ -34,34 +34,36 @@ install_system_packages() {
     log_info "Windows detected. Installing system packages..."
     if command -v winget >/dev/null 2>&1; then
       command -v ffmpeg >/dev/null 2>&1 || winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements || true
+      command -v git >/dev/null 2>&1 || winget install -e --id Git.Git --accept-source-agreements --accept-package-agreements || true
+      command -v curl >/dev/null 2>&1 || winget install -e --id cURL.cURL --accept-source-agreements --accept-package-agreements || true
       command -v node >/dev/null 2>&1 || winget install -e --id OpenJS.NodeJS --accept-source-agreements --accept-package-agreements || true
     elif command -v scoop >/dev/null 2>&1; then
-      scoop install ffmpeg nodejs
+      scoop install ffmpeg git curl nodejs
     elif command -v choco >/dev/null 2>&1; then
-      choco install ffmpeg nodejs -y
+      choco install ffmpeg git curl nodejs -y
     else
-      log_error "winget/scoop/choco not found. Please install FFmpeg, and Node.js manually"
+      log_error "winget/scoop/choco not found. Please install FFmpeg, git, curl, and Node.js v24+ manually"
     fi
   elif [ -n "$TERMUX_VERSION" ]; then
     log_info "Termux detected. Installing system packages..."
     pkg update -y
-    pkg install -y ffmpeg nodejs
+    pkg install -y ffmpeg git curl nodejs
   elif command -v apt-get >/dev/null 2>&1; then
     log_info "Debian/Ubuntu detected. Installing system packages..."
     $SUDO apt-get update -y
-    $SUDO apt-get install -y ffmpeg ca-certificates
+    $SUDO apt-get install -y ffmpeg git curl ca-certificates
   elif command -v dnf >/dev/null 2>&1; then
     log_info "Fedora/RHEL detected. Installing system packages..."
-    $SUDO dnf install -y ffmpeg
+    $SUDO dnf install -y ffmpeg git curl ca-certificates
   elif command -v pacman >/dev/null 2>&1; then
     log_info "Arch Linux detected. Installing system packages..."
-    $SUDO pacman -Sy --noconfirm ffmpeg
+    $SUDO pacman -Syu --noconfirm ffmpeg git curl ca-certificates
   elif command -v apk >/dev/null 2>&1; then
     log_info "Alpine Linux detected. Installing system packages..."
-    $SUDO apk add --no-cache ffmpeg bash nodejs npm
+    $SUDO apk add --no-cache ffmpeg git curl ca-certificates bash nodejs npm
   elif command -v brew >/dev/null 2>&1; then
     log_info "macOS detected. Installing system packages..."
-    brew install ffmpeg
+    brew install ffmpeg git curl
   else
     log_error "Unsupported package manager. Please install ffmpeg, git, curl, and Node.js v24+ manually"
   fi
@@ -89,17 +91,17 @@ fi
 
 if [ "$IS_WINDOWS" = true ] && command -v cygpath >/dev/null 2>&1; then
   WIN_LOCAL_APP=$(cygpath -u "$LOCALAPPDATA" 2>/dev/null || true)
-  export PATH="$PATH:/c/Program Files/nodejs:${WIN_LOCAL_APP}/Microsoft/WinGet/Links"
+  export PATH="$PATH:/c/Program Files/nodejs:/c/Program Files/Git/cmd:${WIN_LOCAL_APP}/Microsoft/WinGet/Links"
 fi
 
 echo ""
 log_info "Verifying global packages..."
-if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
+if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
   if [ "$IS_WINDOWS" = true ]; then
     log_warn "Packages installed, but Windows path needs a terminal restart. Close and reopen Git Bash, then run: npm install && npm start"
     exit 0
   fi
-  log_error "FFmpeg or Node.js installation failed. Please try again"
+  log_error "FFmpeg, git, curl, Node.js, or npm installation failed. Please try again"
 fi
 
 if [ "$IS_WINDOWS" = true ]; then
@@ -108,6 +110,8 @@ if [ "$IS_WINDOWS" = true ]; then
 fi
 
 log_success "FFmpeg  :  $(ffmpeg -version | head -n 1)"
+log_success "git     :  $(git --version)"
+log_success "curl    :  $(curl --version | head -n 1)"
 log_success "Node.js :  $(node -v)"
 log_success "npm     :  v$(npm -v)"
 

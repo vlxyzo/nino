@@ -1,6 +1,7 @@
 /**
  * Nino Project — v0.9.5-alpha
- * Author      ::     Velix & Chelsea
+ * Author      ::     vlxyzo - shosuc3ll
+ * License     ::     MIT
  * Repository  ::     https://github.com/vlxyzo/nino
  * Support     ::     https://saweria.co/vlxyzo
  */
@@ -18,15 +19,13 @@ export class AdvMap extends Map {
 
 	constructor(options = {}) {
 		super();
+		const rawTtl = Number(options.ttl);
+		const rawSweep = Number(options.sweepInterval ?? 60_000);
 		this.maxSize = Math.max(0, Math.floor(Number(options.maxSize) || 0));
-		this.ttl = Math.max(0, Number(options.ttl) || 0);
+		this.ttl = Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : 0;
 		this.name = options.name ?? 'UnnamedCache';
-		this.sweepInterval = Math.max(0, Number(options.sweepInterval ?? 60_000) || 0);
+		this.sweepInterval = Number.isFinite(rawSweep) && rawSweep > 0 ? rawSweep : 0;
 		this.onEvict = options.onEvict ?? null;
-
-		if (this.ttl > 0) {
-			this.#ensureExpires();
-		}
 	}
 
 	#ensureExpires() {
@@ -44,7 +43,7 @@ export class AdvMap extends Map {
 		return expiresAt !== undefined && now >= expiresAt;
 	}
 
-	#evict(key, reason = 'MANUAL') {
+	#evict(key, reason) {
 		const existed = super.has(key);
 		const value = super.get(key);
 		this.delete(key);
@@ -57,12 +56,18 @@ export class AdvMap extends Map {
 				log.error(`Cache ${this.name} eviction error: ${errorMsg}`);
 			}
 		}
+
+		return existed;
+	}
+
+	#stopSweeper() {
+		if (!this.#sweepTimer) return;
+		clearInterval(this.#sweepTimer);
+		this.#sweepTimer = null;
 	}
 
 	#startSweeper() {
-		if (this.#sweepTimer) {
-			clearInterval(this.#sweepTimer);
-		}
+		this.#stopSweeper();
 
 		this.#sweepTimer = setInterval(() => {
 			this.purgeExpired('SWEEP_CLEANUP');
@@ -78,8 +83,7 @@ export class AdvMap extends Map {
 		let removed = 0;
 
 		for (const [key, expiresAt] of this.#expires.entries()) {
-			if (now >= expiresAt) {
-				this.#evict(key, reason);
+			if (now >= expiresAt && this.#evict(key, reason)) {
 				removed++;
 			}
 		}
@@ -98,8 +102,12 @@ export class AdvMap extends Map {
 
 	set(key, value, ttlMs) {
 		if (super.has(key)) {
-			super.delete(key);
-			this.#expires?.delete(key);
+			if (this.#isExpired(key)) {
+				this.#evict(key, 'TTL_EXPIRED');
+			} else {
+				super.delete(key);
+				this.#expires?.delete(key);
+			}
 		} else if (this.maxSize > 0 && this.size >= this.maxSize) {
 			const next = super.keys().next();
 			if (!next.done) {
@@ -108,7 +116,8 @@ export class AdvMap extends Map {
 			}
 		}
 
-		const entryTtl = ttlMs === undefined ? this.ttl : Math.max(0, Number(ttlMs) || 0);
+		const rawTtl = ttlMs === undefined ? this.ttl : Number(ttlMs);
+		const entryTtl = Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : 0;
 		if (entryTtl > 0) {
 			this.#ensureExpires();
 			this.#expires.set(key, Date.now() + entryTtl);
@@ -140,6 +149,7 @@ export class AdvMap extends Map {
 	}
 
 	clear() {
+		this.#stopSweeper();
 		this.#expires?.clear();
 		super.clear();
 	}
@@ -199,11 +209,6 @@ export class AdvMap extends Map {
 	}
 
 	destroy() {
-		if (this.#sweepTimer) {
-			clearInterval(this.#sweepTimer);
-			this.#sweepTimer = null;
-		}
-
 		this.clear();
 	}
 }

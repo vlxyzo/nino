@@ -1,6 +1,7 @@
 /**
  * Nino Project — v0.9.5-alpha
- * Author      ::     Velix & Chelsea
+ * Author      ::     vlxyzo - shosuc3ll
+ * License     ::     MIT
  * Repository  ::     https://github.com/vlxyzo/nino
  * Support     ::     https://saweria.co/vlxyzo
  */
@@ -30,6 +31,20 @@ const tgAgent = new https.Agent({
 	family: 4,
 });
 
+const html_entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
+const html_code_re =
+	/```(?:([\w+#.-]{0,20})[^\S\n]*\n)?([\s\S]*?)(?:```|$)|<pre[^>]*>\s*(?:<code(?:\s+class="language-([\w+#.-]{1,20})")?[^>]*>)?([\s\S]*?)(?:<\/code>\s*)?(?:<\/pre>|$)|<code[^>]*>([\s\S]*?)<\/code>|`([^`\n]+)`/gi;
+const html_allowed_re = /^(b|strong|i|em|u|ins|s|strike|del|a|blockquote|tg-spoiler)$/;
+const html_dropped_re = /^(p|div|span|ul|ol|li|h[1-6]|html|body|hr)$/;
+const escapeHtmlAll = text => text.replace(/[&<>]/g, char => html_entities[char]);
+const escapeHtmlText = text =>
+	text.replace(
+		/&(?!(?:lt|gt|amp|quot|apos|#\d+|#x[\da-f]+);)|[<>]/gi,
+		char => html_entities[char]
+	);
+const preBlock = (lang, body) =>
+	lang ? `<pre><code class="language-${lang}">${body}</code></pre>` : `<pre>${body}</pre>`;
+
 function levDistance(strA, strB) {
 	if (strA === strB) return 0;
 	if (!strA.length) return strB.length;
@@ -37,7 +52,7 @@ function levDistance(strA, strB) {
 
 	const [a, b] = strA.length >= strB.length ? [strA, strB] : [strB, strA];
 	const bLen = b.length;
-	const ArrayType = bLen > 65_535 ? Uint32Array : Uint16Array;
+	const ArrayType = a.length > 65_535 ? Uint32Array : Uint16Array;
 
 	let prev = new ArrayType(bLen + 1);
 	let curr = new ArrayType(bLen + 1);
@@ -98,14 +113,17 @@ function writeChunk(req, chunk, isAborted) {
 			req.off('error', onError);
 			req.off('close', onClose);
 		};
+
 		const onDrain = () => {
 			cleanup();
 			resolve(!isAborted() && !req.destroyed);
 		};
+
 		const onError = err => {
 			cleanup();
 			reject(err);
 		};
+
 		const onClose = () => {
 			cleanup();
 			resolve(false);
@@ -115,6 +133,118 @@ function writeChunk(req, chunk, isAborted) {
 		req.once('error', onError);
 		req.once('close', onClose);
 	});
+}
+
+export function toTelegramHtml(input) {
+	const blocks = [];
+	const stash = html => `\0${blocks.push(html) - 1}\0`;
+	const source = String(input ?? '')
+		.replaceAll('\0', '')
+		.replace(html_code_re, (_, fenceLang, fence, preLang, pre, code, tick) => {
+			if (fence !== undefined) {
+				return stash(preBlock(fenceLang, escapeHtmlAll(fence.replace(/\n$/, ''))));
+			}
+			if (pre !== undefined) return stash(preBlock(preLang, escapeHtmlText(pre)));
+			return stash(
+				`<code>${code === undefined ? escapeHtmlAll(tick) : escapeHtmlText(code)}</code>`
+			);
+		})
+
+		.replace(/<br\s*\/?>/gi, '\n')
+		.replace(/<\/(?:p|div|li|h[1-6])>/gi, '\n')
+		.replace(/<li[^>]*>/gi, '- ')
+		.replace(/^#{1,6}[^\S\n]+(.+)$/gm, '<b>$1</b>')
+		.replace(/(?<![\w*])\*\*(?=\S)([^\n]+?)(?<=\S)\*\*(?![\w*])/g, '<b>$1</b>')
+		.replace(
+			/\[([^\]\n]+)\]\((https?:\/\/[^\s)<>]+)\)/g,
+			(_, label, url) => `<a href="${url.replaceAll('"', '&quot;')}">${label}</a>`
+		);
+
+	const open = [];
+	let out = '';
+
+	source.split(/(<\/?[a-z][\w-]*(?:\s[^<>]*)?>)/i).forEach((part, i) => {
+		if (i % 2 === 0) {
+			out += escapeHtmlText(part);
+			return;
+		}
+
+		const [, slash, rawName, attrs] = part.match(/^<(\/?)([\w-]+)([^>]*)>$/);
+		const name = rawName.toLowerCase();
+
+		if (html_dropped_re.test(name)) return;
+		if (
+			!html_allowed_re.test(name) ||
+			(attrs.trim() && name !== 'a' && name !== 'blockquote')
+		) {
+			out += escapeHtmlText(part);
+			return;
+		}
+
+		if (slash) {
+			const at = open.lastIndexOf(name);
+			if (at === -1) return;
+			while (open.length > at) out += `</${open.pop()}>`;
+			return;
+		}
+
+		if (name === 'a') {
+			const hrefMatch = attrs.match(
+				/href\s*=\s*(?:"((?:https?|tg):[^"]*)"|'((?:https?|tg):[^']*)')/i
+			);
+			const href = hrefMatch?.[1] ?? hrefMatch?.[2];
+			if (!href) return;
+			out += `<a href="${escapeHtmlText(href).replaceAll('"', '&quot;')}">`;
+		} else {
+			out += `<${name}>`;
+		}
+
+		open.push(name);
+	});
+
+	while (open.length) out += `</${open.pop()}>`;
+
+	return out
+		.replace(/\n{3,}/g, '\n\n')
+		.trim()
+		.replace(/\0(\d+)\0/g, (_, i) => blocks[i]);
+}
+
+export function splitHtml(html, limit = 4096) {
+	const source = String(html ?? '');
+	if (source.length <= limit) return [source];
+
+	const parts = [];
+	const open = [];
+	const closers = () => open.reduceRight((all, tag) => `${all}</${tag.name}>`, '');
+	const maxText = Math.max(1, Math.min(1000, Math.floor(limit / 2)));
+	const tokenRe = new RegExp(`<[^<>]+>|&[#\\w]{1,8};|[^<&\\n]{1,${maxText}}\\n?|\\n|[<&]`, 'g');
+	let chunk = '';
+	let reopened = 0;
+
+	for (const [token] of source.matchAll(tokenRe)) {
+		const [, slash, rawName] = token.match(/^<(\/?)([\w-]+)/) ?? [];
+		const name = rawName?.toLowerCase();
+		const reserve = name && !slash ? name.length + 3 : 0;
+		const size = chunk.length + token.length + reserve + closers().length;
+
+		if (!slash && size > limit && chunk.length > reopened) {
+			parts.push(chunk + closers());
+			chunk = open.map(tag => tag.raw).join('');
+			reopened = chunk.length;
+		}
+		chunk += token;
+
+		if (slash) {
+			const at = open.findLastIndex(tag => tag.name === name);
+			if (at !== -1) open.length = at;
+		} else if (name) {
+			open.push({ name, raw: token });
+		}
+	}
+
+	if (chunk.length > reopened) parts.push(chunk + closers());
+	return parts.filter(part => part.replace(/<[^<>]+>/g, '').trim());
 }
 
 export function closeTgAgent() {
@@ -363,7 +493,10 @@ export async function postTgMulti({
 			file.filename || (hasPath ? basename(file.path) : ''),
 			'upload.bin'
 		);
-		const resolvedMime = file.mimeType || getMime(safeFilename, 'application/octet-stream');
+		const resolvedMime =
+			String(file.mimeType || getMime(safeFilename, 'application/octet-stream'))
+				.replace(/[\r\n]+/g, ' ')
+				.trim() || 'application/octet-stream';
 		const header = Buffer.from(
 			`--${boundary}\r\n` +
 				`Content-Disposition: form-data; name="${safeField}"; filename="${safeFilename}"\r\n` +
@@ -397,12 +530,16 @@ export async function postTgMulti({
 	return new Promise((resolve, reject) => {
 		let settled = false;
 		let activeStream = null;
+		let req = null;
 
 		const cleanup = () => {
 			if (signal && onAbort) signal.removeEventListener('abort', onAbort);
 			if (activeStream) {
 				activeStream.destroy();
 				activeStream = null;
+			}
+			if (req && !req.writableEnded && !req.destroyed) {
+				req.destroy();
 			}
 		};
 
@@ -413,7 +550,7 @@ export async function postTgMulti({
 			reject(err);
 		};
 
-		const req = https.request(
+		req = https.request(
 			{
 				hostname: 'api.telegram.org',
 				port: 443,
@@ -430,6 +567,7 @@ export async function postTgMulti({
 				let resBytes = 0;
 
 				res.on('data', chunk => {
+					if (settled) return;
 					resBytes += chunk.length;
 					if (resBytes > maxResBytes) {
 						req.destroy();

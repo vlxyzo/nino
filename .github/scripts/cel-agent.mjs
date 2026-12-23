@@ -30,10 +30,9 @@ const eventName = process.env.GITHUB_EVENT_NAME;
 const repo = process.env.GITHUB_REPOSITORY;
 const botSlug = process.env.BOT_SLUG?.trim() || '';
 const root = fs.realpathSync(process.cwd());
-const MAX_STEPS = 6;
-const MAX_EDITS = 5;
-const MAX_BYTES = 512 * 1024;
-
+const max_steps = 6;
+const max_edits = 5;
+const max_bytes = 512 * 1024;
 const run = (bin, args) =>
 	execFileSync(bin, args, { encoding: 'utf8', maxBuffer: 5 * 1024 * 1024 });
 const gh = args => run('gh', args).trim();
@@ -93,7 +92,7 @@ function readFile({ path: target, start_line = 1, end_line } = {}) {
 
 	const stat = fs.statSync(abs);
 	if (!stat.isFile()) throw new Error(`not a file: ${rel}`);
-	if (stat.size > MAX_BYTES) throw new Error(`file too large (${stat.size}B): ${rel}`);
+	if (stat.size > max_bytes) throw new Error(`file too large (${stat.size}B): ${rel}`);
 
 	const lines = fs.readFileSync(abs, 'utf8').split(/\r?\n/);
 	const start = Math.max(1, Number(start_line) || 1);
@@ -211,7 +210,7 @@ const PR_TOOL = {
 
 function stageEdits(edits) {
 	if (!Array.isArray(edits) || !edits.length) throw new Error('empty edits');
-	if (edits.length > MAX_EDITS) throw new Error(`max ${MAX_EDITS} edits per PR`);
+	if (edits.length > max_edits) throw new Error(`max ${max_edits} edits per PR`);
 
 	const files = new Map();
 	const created = new Set();
@@ -230,7 +229,7 @@ function stageEdits(edits) {
 		} else if (exists) {
 			const stat = fs.statSync(abs);
 			if (!stat.isFile()) throw new Error(`not a file: ${rel}`);
-			if (stat.size > MAX_BYTES) throw new Error(`file too large: ${rel}`);
+			if (stat.size > max_bytes) throw new Error(`file too large: ${rel}`);
 			current = fs.readFileSync(abs, 'utf8');
 		} else if (edit.find === '') {
 			current = '';
@@ -397,8 +396,8 @@ async function runAgent(prompt, { issueNumber, allowPr }) {
 		ctx.model = model;
 		let rotated = false;
 
-		for (let step = 0; step < MAX_STEPS; step++) {
-			const resp = await callGemini(model, contents, step < MAX_STEPS - 1 ? toolDecl : null);
+		for (let step = 0; step < max_steps; step++) {
+			const resp = await callGemini(model, contents, step < max_steps - 1 ? toolDecl : null);
 			if (!resp.ok) {
 				lastError = resp.error;
 				if (resp.retryable && !ctx.prUrl) {
@@ -450,7 +449,7 @@ async function runAgent(prompt, { issueNumber, allowPr }) {
 		}
 
 		if (ctx.prUrl) return { model, text: `PR opened: ${ctx.prUrl}`, prUrl: ctx.prUrl };
-		if (!rotated) lastError = `${model}: hit max steps (${MAX_STEPS})`;
+		if (!rotated) lastError = `${model}: hit max steps (${max_steps})`;
 	}
 
 	throw new Error(`all models failed: ${lastError}`);

@@ -1,6 +1,7 @@
 /**
  * Nino Project — v0.9.5-alpha
- * Author      ::     Velix & Chelsea
+ * Author      ::     vlxyzo - shosuc3ll
+ * License     ::     MIT
  * Repository  ::     https://github.com/vlxyzo/nino
  * Support     ::     https://saweria.co/vlxyzo
  */
@@ -26,9 +27,11 @@ export function sys() {
 		process.exit(1);
 	}
 
-	const npmCheck = checkBin('npm', ['-v'], {
-		shell: process.platform === 'win32',
-	});
+	const npmCheck =
+		process.platform === 'win32'
+			? spawnSync('npm -v', { encoding: 'utf8', timeout: 10_000, shell: true })
+			: checkBin('npm', ['-v']);
+
 	const npmVersion = (npmCheck.stdout || '').trim();
 	const npmMajor = Number(npmVersion.split('.')[0] || 0);
 	if (npmCheck.error || npmCheck.status !== 0 || npmMajor < 11) {
@@ -60,7 +63,8 @@ export function sys() {
 	}
 
 	const conn = (process.env.BOT_CONN?.trim() || 'polling').toLowerCase();
-	if (conn === 'webhook' && !process.env.WEBHOOK_URL?.trim()) {
+	const webhookUrl = process.env.WEBHOOK_URL?.trim().replace(/\/+$/, '') || '';
+	if (conn === 'webhook' && (!webhookUrl || /^https?:$/.test(webhookUrl))) {
 		log.error(
 			'BOT_CONN is "webhook" but WEBHOOK_URL is missing! Please set it in your .env file'
 		);

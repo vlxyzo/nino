@@ -1,6 +1,7 @@
 /**
  * Nino Project — v0.9.5-alpha
- * Author      ::     Velix & Chelsea
+ * Author      ::     vlxyzo - shosuc3ll
+ * License     ::     MIT
  * Repository  ::     https://github.com/vlxyzo/nino
  * Support     ::     https://saweria.co/vlxyzo
  */
@@ -11,7 +12,12 @@ import { log } from '#lib/logger.js';
 import { TimeUtil } from '#lib/times.js';
 
 const env = (key, fallback = '') => process.env[key]?.trim() || fallback;
-const cleanUrl = value => value?.trim().replace(/\/+$/, '') || '';
+const cleanUrl = value => {
+	const cleaned = value?.trim().replace(/\/+$/, '') || '';
+	return /^https?:$/.test(cleaned) ? '' : cleaned;
+};
+const unique = list => [...new Set(list)];
+
 const getEnvList = prefix => {
 	const re = new RegExp(`^${prefix}(\\d+)$`);
 	return Object.keys(process.env)
@@ -19,42 +25,56 @@ const getEnvList = prefix => {
 		.sort((a, b) => Number(a.match(re)[1]) - Number(b.match(re)[1]))
 		.map(key => process.env[key].trim());
 };
-const unique = list => [...new Set(list)];
+
+const isOpenRouterKey = key => key.startsWith('sk-or-');
+const isOpenRouterModel = model => model.includes('/') && !model.startsWith('models/');
+
 const allAiKeys = getEnvList('AI_APIKEY_');
 const allAiModels = getEnvList('AI_MODEL_');
 const geminiConfig = {
 	provider: 'gemini',
-	apiKeys: unique(allAiKeys.filter(key => !key.startsWith('sk-or-'))),
-	models: unique(
-		allAiModels.filter(model => !model.includes('/') || model.startsWith('models/'))
-	),
+	apiKeys: unique(allAiKeys.filter(key => !isOpenRouterKey(key))),
+	models: unique(allAiModels.filter(model => !isOpenRouterModel(model))),
 };
 const openrouterConfig = {
 	provider: 'openrouter',
-	apiKeys: unique(allAiKeys.filter(key => key.startsWith('sk-or-'))),
-	models: unique(
-		allAiModels.filter(model => model.includes('/') && !model.startsWith('models/'))
-	),
+	apiKeys: unique(allAiKeys.filter(isOpenRouterKey)),
+	models: unique(allAiModels.filter(isOpenRouterModel)),
 };
+
+const validThinking = new Set(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH']);
+const rawThinking = env('AI_THINKING', 'MEDIUM').toUpperCase();
+const thinking = validThinking.has(rawThinking) ? rawThinking : 'MEDIUM';
+
+if (!validThinking.has(rawThinking)) {
+	log.warning(`Invalid AI_THINKING ${rawThinking}, falling back to ${thinking}`);
+}
+
 const rawConn = env('BOT_CONN', 'polling').toLowerCase();
 const connection = rawConn === 'webhook' ? 'webhook' : 'polling';
+
 if (rawConn !== 'polling' && rawConn !== 'webhook') {
 	log.warning(`Unknown BOT_CONN ${rawConn}, falling back to polling`);
 }
+
 const rawPort = env('PORT');
 const parsedPort = Number(rawPort || '3000');
 const isValidPort = Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65_535;
 const port = isValidPort ? parsedPort : 3000;
+
 if (rawPort && !isValidPort) {
 	log.warning(`Invalid PORT ${rawPort}, falling back to ${port}`);
 }
+
 const rawTimezone = env('TIMEZONE');
 if (rawTimezone && rawTimezone !== TimeUtil.timeZone) {
 	log.warning(`Invalid TIMEZONE ${rawTimezone}, falling back to ${TimeUtil.timeZone}`);
 }
+
 if (!process.env.TZ) {
 	process.env.TZ = TimeUtil.timeZone;
 }
+
 const sourceDir = resolve(import.meta.dirname, '..', 'source');
 
 // -- begin configuration
@@ -89,6 +109,7 @@ export const setting = {
 	mode: 'public',
 	prefix: ['/', '!', '.'],
 	cooldown: 10,
+	maxWarning: 3,
 	autoAi: false,
 	ownerAway: false,
 	maintenance: false,
@@ -135,7 +156,7 @@ export const ai = {
 	providers: [geminiConfig, openrouterConfig].filter(
 		p => p.apiKeys.length > 0 && p.models.length > 0
 	),
-	thinking: env('AI_THINKING').toUpperCase(),
+	thinking,
 	prompt: resolve(sourceDir, 'prompt'),
 	token: 4096,
 	temperature: 0.7,
@@ -151,7 +172,7 @@ export const media = {
 
 // -- end of configuration
 
-Object.assign(globalThis, {
+const config = {
 	owner,
 	ids,
 	socmed,
@@ -164,7 +185,9 @@ Object.assign(globalThis, {
 	endkey,
 	ai,
 	media,
-});
+};
+
+Object.assign(globalThis, config);
 
 if (!bot.token) {
 	log.error('Bot token is missing! Please set BOT_TOKEN in your .env file');
@@ -182,17 +205,4 @@ if (!ai.providers.length) {
 	);
 }
 
-export default {
-	owner,
-	ids,
-	socmed,
-	bot,
-	setting,
-	limit,
-	interval,
-	database,
-	endpoint,
-	endkey,
-	ai,
-	media,
-};
+export default config;

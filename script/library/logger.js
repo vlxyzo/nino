@@ -1,6 +1,7 @@
 /**
  * Nino Project — v0.9.5-alpha
- * Author      ::     Velix & Chelsea
+ * Author      ::     vlxyzo - shosuc3ll
+ * License     ::     MIT
  * Repository  ::     https://github.com/vlxyzo/nino
  * Support     ::     https://saweria.co/vlxyzo
  */
@@ -14,11 +15,13 @@ const levels = Object.freeze({
 	warn: 2,
 	info: 3,
 	debug: 4,
+	trace: 5,
 });
-
-const minLevel = levels[String(process.env.LOG_LEVEL ?? 'debug').toLowerCase()] ?? levels.debug;
+const rawLevel = String(process.env.LOG_LEVEL ?? 'info')
+	.trim()
+	.toLowerCase();
+const minLevel = levels[rawLevel] ?? levels.info;
 const timestamp = () => styleText(['gray'], TimeUtil.formatTime('HH:mm:ss'));
-
 const formatArgs = (...args) =>
 	args
 		.map(value => {
@@ -57,6 +60,10 @@ export const log = {
 		if (minLevel < levels.debug) return;
 		console.log(`${timestamp()} ${styleText(['gray', 'bold'], '[=]')} ${formatArgs(...args)}`);
 	},
+	trace: (...args) => {
+		if (minLevel < levels.trace) return;
+		console.log(`${timestamp()} ${styleText(['gray', 'dim'], '[~]')} ${formatArgs(...args)}`);
+	},
 	loading: (...args) => {
 		if (minLevel < levels.info) return;
 		console.log(styleText(['gray', 'italic'], formatArgs(...args)));
@@ -74,7 +81,7 @@ export const log = {
 	user: (sender, ...command) => {
 		if (minLevel < levels.info) return;
 		console.log(
-			`${timestamp()} ${styleText(['white', 'bold'], `[>] ${formatArgs(sender)}`)} → ${formatArgs(...command)}`
+			`${timestamp()} ${styleText(['white', 'bold'], `[>] ${formatArgs(sender)}`)} executed ${formatArgs(...command)}`
 		);
 	},
 };

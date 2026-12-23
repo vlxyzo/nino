@@ -1,6 +1,7 @@
 /**
  * Nino Project — v0.9.5-alpha
- * Author      ::     Velix & Chelsea
+ * Author      ::     vlxyzo - shosuc3ll
+ * License     ::     MIT
  * Repository  ::     https://github.com/vlxyzo/nino
  * Support     ::     https://saweria.co/vlxyzo
  */
@@ -11,13 +12,18 @@ import { GoogleGenAI } from '@google/genai';
 import { ai, ids, interval } from '../config.js';
 import { log } from './logger.js';
 import { TimeUtil } from './times.js';
+import { splitHtml, toTelegramHtml } from './utils.js';
 import { GlobCache } from '#system/cache.js';
 
-const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const HOUR = 60 * 60_000;
-const FALLBACK_PROMPT_TTL = 60_000;
+const openrouter_url = 'https://openrouter.ai/api/v1/chat/completions';
+const hour = 60 * 60_000;
+const fallback_prompt_ttl = 60_000;
+const blocked = /SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION|content_filter/i;
+const vision = /vision|-vl\b|omni|gemma-3|mistral-small-3\.1|^openrouter\/free$/i;
+const key_invalid = /API_KEY_INVALID|API key (not valid|expired)/i;
+const per_day = /PerDay|per-day/i;
 
-const LIMIT = Object.freeze({
+const limit = Object.freeze({
 	concurrency: 3,
 	queue: 30,
 	perChat: 3,
@@ -34,17 +40,15 @@ const LIMIT = Object.freeze({
 	maxFailCooldownMs: 5 * 60_000,
 });
 
-const HEADROOM = Object.freeze({
+const hdroom = Object.freeze({
 	LOW: 2048,
 	MEDIUM: 6144,
 	HIGH: 16384,
 });
 
-const BLOCKED = /SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION|content_filter/i;
-const VISION = /vision|-vl\b|omni|gemma-3|mistral-small-3\.1|^openrouter\/free$/i;
-const KEY_INVALID = /API_KEY_INVALID|API key (not valid|expired)/i;
-const PER_DAY = /PerDay|per-day/i;
-const histories = GlobCache.createCache('ai-history', { maxSize: LIMIT.chats, ttl: HOUR / 2 });
+let active = 0;
+
+const histories = GlobCache.createCache('ai-history', { maxSize: limit.chats, ttl: hour / 2 });
 const cooldowns = GlobCache.createCache('ai-cooldown', { maxSize: 256, ttl: 0 });
 const failCounts = GlobCache.createCache('ai-failcount', { maxSize: 128, ttl: 15 * 60_000 });
 const geminiClients = new Map();
@@ -54,18 +58,6 @@ const keyCursors = new Map();
 const chains = new Map();
 const noThinking = new Set();
 const waiting = [];
-const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
-const escapeAll = text => text.replace(/[&<>]/g, char => ENTITIES[char]);
-const escapeText = text =>
-	text.replace(/&(?!(?:lt|gt|amp|quot|apos|#\d+|#x[\da-f]+);)|[<>]/gi, char => ENTITIES[char]);
-const CODE =
-	/```(?:([\w+#.-]{0,20})[^\S\n]*\n)?([\s\S]*?)(?:```|$)|<pre[^>]*>\s*(?:<code(?:\s+class="language-([\w+#.-]{1,20})")?[^>]*>)?([\s\S]*?)(?:<\/code>\s*)?(?:<\/pre>|$)|<code[^>]*>([\s\S]*?)<\/code>|`([^`\n]+)`/gi;
-const ALLOWED = /^(b|strong|i|em|u|ins|s|strike|del|a|blockquote|tg-spoiler)$/;
-const DROPPED = /^(p|div|span|ul|ol|li|h[1-6]|html|body|hr)$/;
-const preBlock = (lang, body) =>
-	lang ? `<pre><code class="language-${lang}">${body}</code></pre>` : `<pre>${body}</pre>`;
-
-let active = 0;
 
 export class AIError extends Error {
 	constructor(code, message, status = 0, retryMs = 0) {
@@ -175,7 +167,7 @@ const loadPrompt = async name => {
 		}
 
 		const fallback = 'You are a helpful assistant. Reply in the language of the user.';
-		prompts.set(name, { value: fallback, expiresAt: Date.now() + FALLBACK_PROMPT_TTL });
+		prompts.set(name, { value: fallback, expiresAt: Date.now() + fallback_prompt_ttl });
 		return fallback;
 	})().finally(() => {
 		promptLoading.delete(name);
@@ -219,7 +211,7 @@ const placeholder = mime => {
 
 const parseRetryDelay = (message, details, retryAfterHeader) => {
 	const detailText = `${message ?? ''} ${details ? JSON.stringify(details) : ''}`;
-	if (PER_DAY.test(detailText)) return HOUR;
+	if (per_day.test(detailText)) return hour;
 
 	let seconds = Number.NaN;
 	if (Array.isArray(details)) {
@@ -245,7 +237,7 @@ const parseRetryDelay = (message, details, retryAfterHeader) => {
 	}
 
 	if (Number.isFinite(seconds) && seconds > 0) {
-		return Math.min(Math.max(Math.round(seconds * 1000), 1000), HOUR);
+		return Math.min(Math.max(Math.round(seconds * 1000), 1000), hour);
 	}
 	return 60_000;
 };
@@ -265,23 +257,22 @@ const normalizeGeminiError = err => {
 };
 
 const emptyReply = reason =>
-	new AIError(BLOCKED.test(reason) ? 'BLOCKED' : 'HTTP', `empty reply (${reason})`);
+	new AIError(blocked.test(reason) ? 'BLOCKED' : 'HTTP', `empty reply (${reason})`);
 
 const postJson = async (url, headers, body, timeout) => {
 	let res;
 	let raw;
 	try {
-		res = await withTimeout(
-			signal =>
-				fetch(url, {
-					method: 'POST',
-					headers: { 'content-type': 'application/json', ...headers },
-					body: JSON.stringify(body),
-					signal,
-				}),
-			timeout
-		);
-		raw = (await readBoundedBytes(res, LIMIT.responseBytes, 'AI response')).toString('utf8');
+		({ res, raw } = await withTimeout(async signal => {
+			const response = await fetch(url, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', ...headers },
+				body: JSON.stringify(body),
+				signal,
+			});
+			const bytes = await readBoundedBytes(response, limit.responseBytes, 'AI response');
+			return { res: response, raw: bytes.toString('utf8') };
+		}, timeout));
 	} catch (err) {
 		if (err instanceof AIError) throw err;
 		if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
@@ -320,22 +311,23 @@ const askGemini = async (target, req, timeout) => {
 			.trim()
 			.toUpperCase();
 		const wanted = rawThinking === 'MINIMAL' ? 'LOW' : rawThinking;
-		const level = Object.hasOwn(HEADROOM, wanted) ? wanted : 'MEDIUM';
+		const level = Object.hasOwn(hdroom, wanted) ? wanted : 'MEDIUM';
 		config.thinkingConfig = { thinkingLevel: level };
-		config.maxOutputTokens += HEADROOM[level];
+		config.maxOutputTokens += hdroom[level];
 	}
+
+	const client = getGeminiClient(target.key);
+	const systemInstruction = req.system ? { parts: [{ text: req.system }] } : undefined;
+	const startedAt = Date.now();
 
 	const contents = req.history.map((text, i) => ({
 		role: i % 2 ? 'model' : 'user',
 		parts: [{ text }],
 	}));
+
 	const parts = [{ text: req.input || placeholder(req.media.mimeType) }];
 	if (req.media) parts.unshift({ inlineData: req.media });
 	contents.push({ role: 'user', parts });
-
-	const client = getGeminiClient(target.key);
-	const systemInstruction = req.system ? { parts: [{ text: req.system }] } : undefined;
-	const startedAt = Date.now();
 
 	let data;
 	try {
@@ -358,8 +350,9 @@ const askGemini = async (target, req, timeout) => {
 			throw err;
 		}
 		noThinking.add(model);
+
 		const remaining = timeout - (Date.now() - startedAt);
-		if (remaining < LIMIT.minBudgetMs) throw err;
+		if (remaining < limit.minBudgetMs) throw err;
 		return askGemini(target, req, remaining);
 	}
 
@@ -378,7 +371,7 @@ const askOpenRouter = async (target, req, timeout) => {
 	if (req.media) {
 		const { mimeType, data } = req.media;
 		content =
-			mimeType.startsWith('image/') && VISION.test(target.model)
+			mimeType.startsWith('image/') && vision.test(target.model)
 				? [
 						{ type: 'text', text: req.input || placeholder(mimeType) },
 						{
@@ -397,7 +390,7 @@ const askOpenRouter = async (target, req, timeout) => {
 	messages.push({ role: 'user', content });
 
 	const data = await postJson(
-		OPENROUTER_URL,
+		openrouter_url,
 		{ authorization: `Bearer ${target.key}` },
 		{
 			model: target.model,
@@ -458,21 +451,21 @@ const getCooldownLeft = id => {
 const penalize = ({ status, message, retryMs }, { provider, model, keyId }, budget) => {
 	const pair = `${keyId}:${model}`;
 
-	if (status === 401 || status === 402 || KEY_INVALID.test(message)) {
-		cool(keyId, HOUR);
+	if (status === 401 || status === 402 || key_invalid.test(message)) {
+		cool(keyId, hour);
 		log.error(`AI key ${keyId} rejected, paused for 1 hour`);
 	} else if (status === 403) {
-		cool(pair, HOUR);
+		cool(pair, hour);
 	} else if (status === 404) {
-		cool(model, 6 * HOUR);
+		cool(model, 6 * hour);
 		log.warning(`AI model ${model} is gone, remove it from .env`);
 	} else if (status === 429) {
 		const isOrDaily = provider === 'openrouter' && message.includes('free-models-per-day');
 		cool(isOrDaily ? keyId : pair, retryMs || 60_000);
-	} else if (status >= 500 || (status === 408 && budget >= LIMIT.attemptMs / 2)) {
+	} else if (status >= 500 || (status === 408 && budget >= limit.attemptMs / 2)) {
 		const count = (failCounts.get(model) ?? 0) + 1;
 		failCounts.set(model, count);
-		const backoff = Math.min(30_000 * 2 ** (count - 1), LIMIT.maxFailCooldownMs);
+		const backoff = Math.min(30_000 * 2 ** (count - 1), limit.maxFailCooldownMs);
 		cool(model, backoff);
 	}
 };
@@ -483,11 +476,11 @@ const rotate = async (req, deadline) => {
 	let shortestRetry = Infinity;
 
 	for (const target of targets()) {
-		if (attempts >= LIMIT.maxAttempts) break;
+		if (attempts >= limit.maxAttempts) break;
 
 		const now = Date.now();
-		const budget = Math.min(LIMIT.attemptMs, deadline - now);
-		if (budget < LIMIT.minBudgetMs) break;
+		const budget = Math.min(limit.attemptMs, deadline - now);
+		if (budget < limit.minBudgetMs) break;
 
 		const { provider, model, keyId } = target;
 		const activeCooldown = Math.max(
@@ -501,6 +494,7 @@ const rotate = async (req, deadline) => {
 		}
 
 		attempts++;
+
 		try {
 			const send = provider === 'gemini' ? askGemini : askOpenRouter;
 			const text = await send(target, req, budget);
@@ -516,7 +510,7 @@ const rotate = async (req, deadline) => {
 		}
 	}
 
-	if (Date.now() > deadline - LIMIT.minBudgetMs) {
+	if (Date.now() > deadline - limit.minBudgetMs) {
 		throw new AIError('TIMEOUT', 'AI took too long');
 	}
 
@@ -530,15 +524,15 @@ const rotate = async (req, deadline) => {
 };
 
 const acquire = deadline => {
-	if (active < LIMIT.concurrency) {
+	if (active < limit.concurrency) {
 		active++;
 		return Promise.resolve();
 	}
-	if (waiting.length >= LIMIT.queue) {
+	if (waiting.length >= limit.queue) {
 		return Promise.reject(new AIError('BUSY', 'AI queue is full'));
 	}
 
-	const waitMs = deadline - Date.now() - LIMIT.minBudgetMs;
+	const waitMs = deadline - Date.now() - limit.minBudgetMs;
 	if (waitMs <= 0) {
 		return Promise.reject(new AIError('TIMEOUT', 'waited too long in queue'));
 	}
@@ -567,7 +561,7 @@ const release = () => {
 
 const inOrder = (id, task) => {
 	const chain = chains.get(id) ?? { tail: Promise.resolve(), size: 0 };
-	if (chain.size >= LIMIT.perChat) {
+	if (chain.size >= limit.perChat) {
 		return Promise.reject(new AIError('BUSY', 'still answering this chat'));
 	}
 
@@ -585,112 +579,21 @@ const inOrder = (id, task) => {
 
 const remember = (id, input, reply) => {
 	const history = histories.get(id) ?? [];
-	const next = [...history, input.slice(0, LIMIT.entryChars), reply.slice(0, LIMIT.entryChars)];
+	const next = [...history, input.slice(0, limit.entryChars), reply.slice(0, limit.entryChars)];
 	let size = next.reduce((total, text) => total + text.length, 0);
 
-	while (next.length > LIMIT.turns * 2 || (next.length > 2 && size > LIMIT.historyChars)) {
+	while (next.length > limit.turns * 2 || (next.length > 2 && size > limit.historyChars)) {
 		const [user, model] = next.splice(0, 2);
 		size -= user.length + model.length;
 	}
 	histories.set(id, next);
 };
 
-export const toTelegramHtml = input => {
-	const blocks = [];
-	const stash = html => `\0${blocks.push(html) - 1}\0`;
-	const source = String(input)
-		.replaceAll('\0', '')
-		.replace(CODE, (_, fenceLang, fence, preLang, pre, code, tick) => {
-			if (fence !== undefined) {
-				return stash(preBlock(fenceLang, escapeAll(fence.replace(/\n$/, ''))));
-			}
-			if (pre !== undefined) return stash(preBlock(preLang, escapeText(pre)));
-			return stash(`<code>${code === undefined ? escapeAll(tick) : escapeText(code)}</code>`);
-		})
-		.replace(/<br\s*\/?>/gi, '\n')
-		.replace(/<\/(?:p|div|li|h[1-6])>/gi, '\n')
-		.replace(/<li[^>]*>/gi, '- ')
-		.replace(/^#{1,6}[^\S\n]+(.+)$/gm, '<b>$1</b>')
-		.replace(/(?<![\w*])\*\*(?=\S)([^\n]+?)(?<=\S)\*\*(?![\w*])/g, '<b>$1</b>')
-		.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>');
-
-	const open = [];
-	let out = '';
-
-	source.split(/(<\/?[a-z][\w-]*(?:\s[^<>]*)?>)/i).forEach((part, i) => {
-		if (i % 2 === 0) {
-			out += escapeText(part);
-			return;
-		}
-
-		const [, slash, rawName, attrs] = part.match(/^<(\/?)([\w-]+)([^>]*)>$/);
-		const name = rawName.toLowerCase();
-
-		if (DROPPED.test(name)) return;
-		if (!ALLOWED.test(name) || (attrs.trim() && name !== 'a' && name !== 'blockquote')) {
-			out += escapeText(part);
-			return;
-		}
-
-		if (slash) {
-			const at = open.lastIndexOf(name);
-			if (at === -1) return;
-			while (open.length > at) out += `</${open.pop()}>`;
-			return;
-		}
-
-		if (name === 'a') {
-			const href = attrs.match(/href\s*=\s*["']((?:https?|tg):[^"']*)["']/i)?.[1];
-			if (!href) return;
-			out += `<a href="${escapeText(href)}">`;
-		} else {
-			out += `<${name}>`;
-		}
-		open.push(name);
-	});
-
-	while (open.length) out += `</${open.pop()}>`;
-
-	return out
-		.replace(/\n{3,}/g, '\n\n')
-		.trim()
-		.replace(/\0(\d+)\0/g, (_, i) => blocks[i]);
-};
-
-export const splitHtml = (html, limit = 4096) => {
-	if (html.length <= limit) return [html];
-
-	const parts = [];
-	const open = [];
-	const closers = () => open.reduceRight((all, tag) => `${all}</${tag.name}>`, '');
-	let chunk = '';
-	let reopened = 0;
-
-	for (const [token] of html.matchAll(/<[^<>]+>|&[#\w]{1,8};|[^<&\n]{1,1000}\n?|\n|[<&]/g)) {
-		const [, slash, name] = token.match(/^<(\/?)([\w-]+)/) ?? [];
-		const reserve = name && !slash ? name.length + 3 : 0;
-		const size = chunk.length + token.length + reserve + closers().length;
-
-		if (!slash && size > limit && chunk.length > reopened) {
-			parts.push(chunk + closers());
-			chunk = open.map(tag => tag.raw).join('');
-			reopened = chunk.length;
-		}
-		chunk += token;
-
-		if (slash) open.pop();
-		else if (name) open.push({ name, raw: token });
-	}
-
-	if (chunk.length > reopened) parts.push(chunk + closers());
-	return parts.filter(part => part.replace(/<[^<>]+>/g, '').trim());
-};
-
 export const ask = async options => {
 	const { chatId, persona = 'nino', system, meta, quoted, raw = false } = options;
 	const text = String(options.text ?? '')
 		.trim()
-		.slice(0, LIMIT.inputChars);
+		.slice(0, limit.inputChars);
 	const media = options.media;
 
 	if (!ai.providers.length) throw new AIError('NO_PROVIDER', 'no AI key or model configured');
@@ -700,7 +603,7 @@ export const ask = async options => {
 		!(
 			Buffer.isBuffer(media.data) &&
 			media.data.length > 0 &&
-			media.data.length <= LIMIT.mediaBytes &&
+			media.data.length <= limit.mediaBytes &&
 			typeof media.mimeType === 'string' &&
 			media.mimeType.length > 0
 		)
@@ -714,7 +617,7 @@ export const ask = async options => {
 	const task = async () => {
 		await acquire(deadline);
 		try {
-			if (Date.now() > deadline - LIMIT.minBudgetMs) {
+			if (Date.now() > deadline - limit.minBudgetMs) {
 				throw new AIError('TIMEOUT', 'waited too long in queue');
 			}
 
@@ -743,13 +646,13 @@ export const ask = async options => {
 				},
 				deadline
 			);
+
 			mediaPayload = null;
 
 			const output = raw
 				? reply.text
 				: toTelegramHtml(reply.text.replace(/^\s*(?:nino|cel(?:estia)?)\s*:\s*/i, ''));
 			if (!output) throw new AIError('UNAVAILABLE', 'empty reply after cleanup');
-
 			if (id && ai.useHistory) remember(id, tagged, output);
 
 			return { ...reply, text: output, chunks: raw ? [output] : splitHtml(output) };
@@ -808,7 +711,7 @@ export const loadMedia = async (url, mimeType) => {
 	}
 
 	try {
-		const data = await readBoundedBytes(res, LIMIT.mediaBytes, 'media');
+		const data = await readBoundedBytes(res, limit.mediaBytes, 'media');
 		if (!data.length) throw new AIError('MEDIA_TOO_LARGE', 'media is empty');
 		const resolvedMime =
 			mimeType ||

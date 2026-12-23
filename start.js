@@ -1,6 +1,7 @@
 /**
  * Nino Project — v0.9.5-alpha
- * Author      ::     Velix & Chelsea
+ * Author      ::     vlxyzo - shosuc3ll
+ * License     ::     MIT
  * Repository  ::     https://github.com/vlxyzo/nino
  * Support     ::     https://saweria.co/vlxyzo
  */
@@ -10,192 +11,147 @@ import { join } from 'node:path';
 import { log } from '#lib/logger.js';
 import { sys } from './script/sys.js';
 
-class Manager {
-	entryPath;
-	maxCrashes = 5;
-	crashWindowMs = 60_000;
-	gcIntervalMs = 15 * 60 * 1000;
-	child = null;
-	crashCount = 0;
-	lastCrash = Date.now();
-	gcTimer;
-	forceKillTimer;
-	restartTimer;
-	isShutdown = false;
-	isRestart = false;
+const max_crashes = 5;
+const crash_win_ms = 60_000;
+const rstrt_delay_ms = 3_000;
+const gc_interval_ms = 15 * 60 * 1000;
+const fkill_ms = 8_000;
+const ily_harisa = join(import.meta.dirname, 'script', 'main.js'); // :)
 
-	constructor(entryPath) {
-		this.entryPath = entryPath;
-		this.bindSystemSignals();
+let child = null;
+let crashTimes = [];
+let gcTimer;
+let restartTimer;
+let fkillTimer;
+let isShutdown = false;
+let isRestart = false;
+
+function exit(code = 0) {
+	clearInterval(gcTimer);
+	clearTimeout(restartTimer);
+	clearTimeout(fkillTimer);
+	process.exit(code);
+}
+
+function restart() {
+	if (isShutdown || isRestart) return;
+	isRestart = true;
+	clearInterval(gcTimer);
+	clearTimeout(restartTimer);
+
+	if (child) {
+		log.loading('Stopping current process before restarting...');
+		child.kill();
+		clearTimeout(fkillTimer);
+		fkillTimer = setTimeout(() => {
+			log.error('Child process did not exit in time. Forcing restart...');
+			child?.kill('SIGKILL');
+		}, fkill_ms);
+		return;
 	}
 
-	start() {
-		this.isRestart = false;
-		this.clearRestartTimer();
+	start();
+}
 
-		const args = ['--expose-gc', this.entryPath, ...process.argv.slice(2)];
-		this.child = spawn(process.execPath, args, {
-			stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
-		});
-
-		this.bindChildEvents();
-		this.startGc();
-	}
-
-	restart() {
-		this.isRestart = true;
-		this.clearRestartTimer();
-
-		if (this.child) {
-			log.loading('Stopping current process before restarting...');
-			this.child.kill();
-		} else {
-			this.start();
-		}
-	}
-
-	exit(code = 0) {
-		this.stopGc();
-		this.clearRestartTimer();
-
-		if (this.forceKillTimer) {
-			clearTimeout(this.forceKillTimer);
-			this.forceKillTimer = undefined;
-		}
-
-		process.exit(code);
-	}
-
-	handleIpcMessage(message) {
-		switch (message) {
-			case 'reset':
-				log.loading('Restart requested. Reloading...');
-				this.restart();
-				break;
-			case 'uptime':
-				if (this.child?.connected) {
-					this.child.send(process.uptime());
-				}
-				break;
-			case 'exit':
-				this.exit(0);
-				break;
-		}
-	}
-
-	async gracefulShutdown(signal) {
-		if (this.isShutdown) return;
-		this.isShutdown = true;
-
-		log.warning(`${signal} triggered. Shutting down...`);
-		this.stopGc();
-		this.clearRestartTimer();
-
-		if (!this.child) {
-			this.exit(0);
-			return;
-		}
-
-		this.child.kill(signal);
-
-		this.forceKillTimer = setTimeout(() => {
-			log.error('Child process did not exit in time. Forcing shutdown...');
-			this.child?.kill('SIGKILL');
-			this.exit(1);
-		}, 8000);
-	}
-
-	bindChildEvents() {
-		if (!this.child) return;
-		this.child.on('message', data => this.handleIpcMessage(data));
-
-		this.child.on('exit', (code, signal) => {
-			this.child = null;
-
-			if (this.isShutdown) {
-				log.success('Process stopped manually. See you again soon! <3');
-				this.exit(0);
-			}
-
-			if (this.isRestart) {
-				log.loading('Previous process stopped. Starting a fresh instance...');
-				this.start();
-				return;
-			}
-
-			if (code !== 0) {
-				this.handleCrash(code, signal);
-			} else {
-				log.success('Process exited cleanly. See you again soon! <3');
-				this.exit(0);
-			}
-		});
-	}
-
-	handleCrash(code, signal) {
-		log.error(`Crashed with exit code ${code ?? signal}`);
-		const now = Date.now();
-
-		if (now - this.lastCrash > this.crashWindowMs) {
-			this.crashCount = 0;
-		}
-
-		this.crashCount++;
-		this.lastCrash = now;
-
-		if (this.crashCount >= this.maxCrashes) {
-			log.error(`Crashed ${this.crashCount} times within 1 minute. Stopping auto restart`);
-			this.exit(1);
-			return;
-		}
-
-		log.loading('Auto restarting in 3s...');
-		this.clearRestartTimer();
-		this.restartTimer = setTimeout(() => {
-			this.restartTimer = undefined;
-			this.start();
-		}, 3000);
-	}
-
-	startGc() {
-		this.stopGc();
-
-		this.gcTimer = setInterval(() => {
-			if (this.child?.connected) {
-				this.child.send('gc');
-			}
-		}, this.gcIntervalMs);
-	}
-
-	stopGc() {
-		if (this.gcTimer) {
-			clearInterval(this.gcTimer);
-			this.gcTimer = undefined;
-		}
-	}
-
-	clearRestartTimer() {
-		if (this.restartTimer) {
-			clearTimeout(this.restartTimer);
-			this.restartTimer = undefined;
-		}
-	}
-
-	bindSystemSignals() {
-		const onSignal = signal => {
-			this.gracefulShutdown(signal).catch(err => {
-				log.error(`Shutdown error: ${String(err)}`);
-				process.exit(1);
-			});
-		};
-
-		process.once('SIGINT', () => onSignal('SIGINT'));
-		process.once('SIGTERM', () => onSignal('SIGTERM'));
+function handleMessage(message) {
+	switch (message) {
+		case 'reset':
+			log.loading('Restart requested. Reloading...');
+			restart();
+			break;
+		case 'uptime':
+			if (child?.connected) child.send(process.uptime());
+			break;
+		case 'exit':
+			shutdown('SIGTERM', 'Exit requested by child process. Shutting down...');
+			break;
 	}
 }
 
-const engine = join(import.meta.dirname, './script/main.js');
-const nino = new Manager(engine);
+function handleCrash(code, signal) {
+	log.error(`Crashed with exit code ${code ?? signal}`);
+
+	const now = Date.now();
+	crashTimes = crashTimes.filter(t => now - t <= crash_win_ms);
+	crashTimes.push(now);
+
+	if (crashTimes.length >= max_crashes) {
+		log.error(`Crashed ${crashTimes.length} times within 1 minute. Stopping auto restart`);
+		exit(1);
+	}
+
+	log.loading('Auto restarting in 3s...');
+	clearTimeout(restartTimer);
+	restartTimer = setTimeout(start, rstrt_delay_ms);
+}
+
+function start() {
+	const args = ['--expose-gc', ily_harisa, ...process.argv.slice(2)];
+
+	isRestart = false;
+	clearTimeout(restartTimer);
+
+	child = spawn(process.execPath, args, {
+		stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
+	});
+
+	child.on('error', err => {
+		log.error('Child process error:', err);
+		if (!child?.pid) exit(1);
+	});
+
+	child.on('message', handleMessage);
+	child.on('exit', (code, signal) => {
+		clearTimeout(fkillTimer);
+		child = null;
+
+		if (isShutdown) {
+			log.success('Process stopped manually. See you again soon! <3');
+			exit(0);
+		}
+
+		if (isRestart) {
+			log.loading('Previous process stopped. Starting a fresh instance...');
+			start();
+			return;
+		}
+
+		if (code !== 0) {
+			handleCrash(code, signal);
+			return;
+		}
+
+		log.success('Process exited cleanly. See you again soon! <3');
+		exit(0);
+	});
+
+	clearInterval(gcTimer);
+	gcTimer = setInterval(() => {
+		if (child?.connected) child.send('gc');
+	}, gc_interval_ms);
+}
+
+function shutdown(signal, logMessage = `${signal} triggered. Shutting down...`) {
+	if (isShutdown) return;
+	isShutdown = true;
+
+	log.warning(logMessage);
+	clearInterval(gcTimer);
+	clearTimeout(restartTimer);
+
+	if (!child) exit(0);
+
+	child.kill(signal);
+	clearTimeout(fkillTimer);
+	fkillTimer = setTimeout(() => {
+		log.error('Child process did not exit in time. Forcing shutdown...');
+		child?.kill('SIGKILL');
+		exit(1);
+	}, fkill_ms);
+}
+
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);
 
 sys();
-nino.start();
+start();
