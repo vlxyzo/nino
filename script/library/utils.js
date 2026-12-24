@@ -1,9 +1,9 @@
 /**
  * Nino Project — v0.9.5-alpha
- * Author      ::     vlxyzo - shosuc3ll
- * License     ::     MIT
- * Repository  ::     https://github.com/vlxyzo/nino
- * Support     ::     https://saweria.co/vlxyzo
+ * Author :: vlxyzo - shosuc3ll
+ * License :: MIT
+ * Repository :: https://github.com/vlxyzo/nino
+ * Support :: https://saweria.co/vlxyzo
  */
 
 import { randomBytes } from 'node:crypto';
@@ -173,6 +173,7 @@ export function toTelegramHtml(input) {
 		const name = rawName.toLowerCase();
 
 		if (html_dropped_re.test(name)) return;
+
 		if (
 			!html_allowed_re.test(name) ||
 			(attrs.trim() && name !== 'a' && name !== 'blockquote')
@@ -192,6 +193,7 @@ export function toTelegramHtml(input) {
 			const hrefMatch = attrs.match(
 				/href\s*=\s*(?:"((?:https?|tg):[^"]*)"|'((?:https?|tg):[^']*)')/i
 			);
+
 			const href = hrefMatch?.[1] ?? hrefMatch?.[2];
 			if (!href) return;
 			out += `<a href="${escapeHtmlText(href).replaceAll('"', '&quot;')}">`;
@@ -219,6 +221,7 @@ export function splitHtml(html, limit = 4096) {
 	const closers = () => open.reduceRight((all, tag) => `${all}</${tag.name}>`, '');
 	const maxText = Math.max(1, Math.min(1000, Math.floor(limit / 2)));
 	const tokenRe = new RegExp(`<[^<>]+>|&[#\\w]{1,8};|[^<&\\n]{1,${maxText}}\\n?|\\n|[<&]`, 'g');
+
 	let chunk = '';
 	let reopened = 0;
 
@@ -255,6 +258,7 @@ export function getSimilarity(strA, strB) {
 	const a = String(strA ?? '')
 		.toLowerCase()
 		.trim();
+
 	const b = String(strB ?? '')
 		.toLowerCase()
 		.trim();
@@ -292,6 +296,7 @@ export function findDym(input, pluginsMap, threshold = 60, options = {}) {
 		const candidates = new Set();
 		for (const field of [plugin.command, plugin.alias, plugin.name, plugin.help]) {
 			if (!field || field instanceof RegExp) continue;
+
 			const items = Array.isArray(field) ? field : [field];
 			for (const item of items) {
 				if (typeof item === 'string') {

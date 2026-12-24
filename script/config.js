@@ -1,9 +1,9 @@
 /**
  * Nino Project — v0.9.5-alpha
- * Author      ::     vlxyzo - shosuc3ll
- * License     ::     MIT
- * Repository  ::     https://github.com/vlxyzo/nino
- * Support     ::     https://saweria.co/vlxyzo
+ * Author :: vlxyzo - shosuc3ll
+ * License :: MIT
+ * Repository :: https://github.com/vlxyzo/nino
+ * Support :: https://saweria.co/vlxyzo
  */
 
 import { resolve } from 'node:path';
@@ -12,10 +12,13 @@ import { log } from '#lib/logger.js';
 import { TimeUtil } from '#lib/times.js';
 
 const env = (key, fallback = '') => process.env[key]?.trim() || fallback;
+const sourceDir = resolve(import.meta.dirname, '..', 'source');
+
 const cleanUrl = value => {
 	const cleaned = value?.trim().replace(/\/+$/, '') || '';
 	return /^https?:$/.test(cleaned) ? '' : cleaned;
 };
+
 const unique = list => [...new Set(list)];
 
 const getEnvList = prefix => {
@@ -28,14 +31,15 @@ const getEnvList = prefix => {
 
 const isOpenRouterKey = key => key.startsWith('sk-or-');
 const isOpenRouterModel = model => model.includes('/') && !model.startsWith('models/');
-
 const allAiKeys = getEnvList('AI_APIKEY_');
 const allAiModels = getEnvList('AI_MODEL_');
+
 const geminiConfig = {
 	provider: 'gemini',
 	apiKeys: unique(allAiKeys.filter(key => !isOpenRouterKey(key))),
 	models: unique(allAiModels.filter(model => !isOpenRouterModel(model))),
 };
+
 const openrouterConfig = {
 	provider: 'openrouter',
 	apiKeys: unique(allAiKeys.filter(isOpenRouterKey)),
@@ -67,6 +71,7 @@ if (rawPort && !isValidPort) {
 }
 
 const rawTimezone = env('TIMEZONE');
+
 if (rawTimezone && rawTimezone !== TimeUtil.timeZone) {
 	log.warning(`Invalid TIMEZONE ${rawTimezone}, falling back to ${TimeUtil.timeZone}`);
 }
@@ -75,9 +80,7 @@ if (!process.env.TZ) {
 	process.env.TZ = TimeUtil.timeZone;
 }
 
-const sourceDir = resolve(import.meta.dirname, '..', 'source');
-
-// -- begin configuration
+// -- begin configuration --
 
 export const owner = {
 	name: pkg.author,
@@ -170,7 +173,51 @@ export const media = {
 	thumbnail: resolve(sourceDir, 'media', 'thumb'),
 };
 
-// -- end of configuration
+export const message = {
+	loading: '⏳ <i>Hold up, cooking something up for ya...</i>',
+	done: '✅ <b>All set, we good!</b>',
+	error: '❌ <b>Something glitched out</b>. Try again in a bit.',
+	maintenance: "🛠️ <b>I'm getting a quick tune up</b>. Hit me up again in a bit!",
+	selfMode: '🔒 <b>Private mode is on</b>. Only vibing with my owner right now.',
+	private: "💌 <b>Slide into my DMs for this one</b>, can't do it out here in public.",
+	group: '👥 <b>Group only</b>. Drop this command inside a group chat.',
+	groupBanned:
+		'🚫 <b>This group is blacklisted from using {bot}</b>.\n\n📝 <b>Reason:</b> {reason}\n🗓️ <b>Since:</b> {since}',
+	groupNotRegistered:
+		'📋 <b>This group is not registered yet</b>. Register it first with <code>{register}</code>.',
+	groupMuted: '🔇 <b>Admins put me on mute in this group right now</b>.',
+	adminOnly: "🛡️ <b>Admins only</b>. You don't have the perms for this.",
+	botAdmin: '🤖 <b>Make me an admin first in this group so I can pull this off</b>.',
+	owner: "❗ <b>Nice try, but you're not my owner. Hands off!</b>",
+	banned: "🚫 <b>Oof, you're blacklisted from using {bot}</b>.\n\n📝 <b>Reason:</b> {reason}\n🗓️ <b>Since:</b> {since}",
+	premium: '💎 <b>Premium only</b>. Type <code>{premium}</code> to unlock this perk!',
+	groupPremium:
+		'💎 <b>Premium group only</b>. Upgrade this group by typing <code>{premium}</code> to use this!',
+	limit: "📉 <b>You're out of daily limit</b>. Wait for tomorrow's reset or go premium!",
+	groupLimit:
+		"📉 <b>This group's daily limit is dry</b>. Wait for tomorrow's reset or go premium!",
+	limitNotEnough:
+		'⚠️ <b>Not enough {target} limit</b>. Need <code>{cost}</code>, only <code>{remaining}</code> left.',
+	notRegistered: '🔑 Hold on, who dis? Register first by typing <code>{register}</code>.',
+	notJoined: '📢 <b>Join my channel first</b> to unlock this command: {channel}',
+	ownerAway:
+		"🌙 <b>My owner is AFK right now</b>. Drop a message and he'll hit you back later.\n\n📝 <b>Reason:</b> {reason}\n🗓️ <b>Since:</b> {since}",
+	userAfk:
+		'💤 <b>{user} is AFK right now</b>.\n\n📝 <b>Reason:</b> {reason}\n🗓️ <b>Since:</b> {since}',
+	disabled: '⛔ <b>This command is turned off right now</b>. Try something else.',
+	dbUnavailable: '🗄️ <b>Database is acting up right now</b>. Try again in a bit.',
+	replyRequired: '↩️ <b>Reply to a message first</b> so I know what to work with.',
+	mediaRequired: '📎 <b>Attach or reply to media</b> to run this command.',
+	didyoumean:
+		'❓ <b>Huh? Typo alert. Did you mean this one?</b>\n\n💬 <b>Command:</b> {command}\n📊 <b>Similarity:</b> {similarity}',
+	missingArgs:
+		'⚠️ <b>You forgot the args!</b> Do it like this:\n📝 <b>Example:</b> <code>{format}</code>',
+	cooldown:
+		"⏱️ Chill, you're moving too fast! Wait <code>{time}</code> before running that again.",
+	start: "👋 Yo {user}! <b>{greetings}</b>.\n\nIt's <b>{bot}</b> in the house! Down to help you out with whatever you need.\n\n<blockquote>💡 Type <code>{menu}</code> whenever you're ready to roll!</blockquote>",
+};
+
+// -- end of configuration --
 
 const config = {
 	owner,
@@ -185,6 +232,7 @@ const config = {
 	endkey,
 	ai,
 	media,
+	message,
 };
 
 Object.assign(globalThis, config);

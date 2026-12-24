@@ -1,5 +1,5 @@
 // Created by @vlxyzo <github.com/vlxyzo>
-
+//
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -10,11 +10,13 @@ const req = name => {
 		console.error(`missing ${name}`);
 		process.exit(1);
 	}
+
 	return val;
 };
 
 const apiKey = req('GEMINI_API_KEY');
 const systemPrompt = req('CELESTIA_PROMPT');
+
 const models = req('GEMINI_MODELS')
 	.split(',')
 	.map(m => m.trim())
@@ -33,19 +35,22 @@ const root = fs.realpathSync(process.cwd());
 const max_steps = 6;
 const max_edits = 5;
 const max_bytes = 512 * 1024;
+
 const run = (bin, args) =>
 	execFileSync(bin, args, { encoding: 'utf8', maxBuffer: 5 * 1024 * 1024 });
+
 const gh = args => run('gh', args).trim();
 const git = args => run('git', args).trim();
 const isEnv = file => /(^|\/)\.env(\.|$)/i.test(file);
+
 const clip = (str, max = 14000) =>
 	str && str.length > max ? `${str.slice(0, max)}\n...[truncated]` : str || '';
 
 function safePath(input, write = false) {
-	if (typeof input !== 'string' || !input.trim()) throw new Error('invalid path');
+	if (typeof input !== 'string' || !input.trim()) throw new Error('Invalid path');
 
 	const clean = input.trim().replace(/\\/g, '/').replace(/^\.\//, '');
-	if (path.isAbsolute(clean)) throw new Error('path must be relative');
+	if (path.isAbsolute(clean)) throw new Error('Path must be relative');
 
 	const parts = clean.split('/');
 	if (parts.includes('..') || parts[0] === '.git' || parts[0] === 'node_modules') {
@@ -53,11 +58,11 @@ function safePath(input, write = false) {
 	}
 
 	if (isEnv(clean)) throw new Error(`blocked env file: ${clean}`);
-	if (write && parts[0] === '.github') throw new Error('editing .github is disabled');
+	if (write && parts[0] === '.github') throw new Error('Editing .github is disabled');
 
 	const abs = path.resolve(root, clean);
 	const rel = path.relative(root, abs);
-	if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`outside repo: ${clean}`);
+	if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`Outside repo: ${clean}`);
 
 	let probe = abs;
 
@@ -66,10 +71,11 @@ function safePath(input, write = false) {
 		if (parent === probe) break;
 		probe = parent;
 	}
+
 	if (fs.existsSync(probe)) {
 		const realRel = path.relative(root, fs.realpathSync(probe));
 		if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
-			throw new Error(`symlink outside repo: ${clean}`);
+			throw new Error(`Symlink outside repo: ${clean}`);
 		}
 	}
 
@@ -88,11 +94,11 @@ function listFiles({ dir = '' } = {}) {
 
 function readFile({ path: target, start_line = 1, end_line } = {}) {
 	const { abs, rel } = safePath(target);
-	if (!fs.existsSync(abs)) throw new Error(`not found: ${rel}`);
+	if (!fs.existsSync(abs)) throw new Error(`Not found: ${rel}`);
 
 	const stat = fs.statSync(abs);
 	if (!stat.isFile()) throw new Error(`not a file: ${rel}`);
-	if (stat.size > max_bytes) throw new Error(`file too large (${stat.size}B): ${rel}`);
+	if (stat.size > max_bytes) throw new Error(`File too large (${stat.size}B): ${rel}`);
 
 	const lines = fs.readFileSync(abs, 'utf8').split(/\r?\n/);
 	const start = Math.max(1, Number(start_line) || 1);
@@ -117,7 +123,7 @@ function readFile({ path: target, start_line = 1, end_line } = {}) {
 
 function searchCode({ query } = {}) {
 	const q = String(query || '').trim();
-	if (q.length < 2) throw new Error('query needs at least 2 chars');
+	if (q.length < 2) throw new Error('Query needs at least 2 chars');
 	let out = '';
 
 	try {
@@ -136,7 +142,7 @@ function searchCode({ query } = {}) {
 }
 
 function botIdentity() {
-	if (!botSlug) throw new Error('missing BOT_SLUG');
+	if (!botSlug) throw new Error('Missing BOT_SLUG');
 	const login = `${botSlug}[bot]`;
 	const { id } = JSON.parse(gh(['api', `users/${encodeURIComponent(login)}`]));
 	return { name: login, email: `${id}+${login}@users.noreply.github.com` };
@@ -210,7 +216,7 @@ const PR_TOOL = {
 
 function stageEdits(edits) {
 	if (!Array.isArray(edits) || !edits.length) throw new Error('empty edits');
-	if (edits.length > max_edits) throw new Error(`max ${max_edits} edits per PR`);
+	if (edits.length > max_edits) throw new Error(`Max ${max_edits} edits per PR`);
 
 	const files = new Map();
 	const created = new Set();
@@ -228,14 +234,14 @@ function stageEdits(edits) {
 			current = files.get(rel).content;
 		} else if (exists) {
 			const stat = fs.statSync(abs);
-			if (!stat.isFile()) throw new Error(`not a file: ${rel}`);
-			if (stat.size > max_bytes) throw new Error(`file too large: ${rel}`);
+			if (!stat.isFile()) throw new Error(`Not a file: ${rel}`);
+			if (stat.size > max_bytes) throw new Error(`File too large: ${rel}`);
 			current = fs.readFileSync(abs, 'utf8');
 		} else if (edit.find === '') {
 			current = '';
 			created.add(rel);
 		} else {
-			throw new Error(`not found: ${rel} (use find="" to create)`);
+			throw new Error(`Not found: ${rel} (use find="" to create)`);
 		}
 
 		let next;
@@ -246,9 +252,9 @@ function stageEdits(edits) {
 			next = edit.replace;
 		} else {
 			const idx = current.indexOf(edit.find);
-			if (idx === -1) throw new Error(`find text not found in ${rel}`);
+			if (idx === -1) throw new Error(`Find text not found in ${rel}`);
 			if (current.indexOf(edit.find, idx + 1) !== -1) {
-				throw new Error(`find text matched multiple times in ${rel}`);
+				throw new Error(`Find text matched multiple times in ${rel}`);
 			}
 			next = current.slice(0, idx) + edit.replace + current.slice(idx + edit.find.length);
 		}
@@ -257,7 +263,7 @@ function stageEdits(edits) {
 		files.set(rel, { abs, content: next });
 	}
 
-	if (!changed) throw new Error('no file changes');
+	if (!changed) throw new Error('No file changes');
 	return { files, created };
 }
 
@@ -347,11 +353,11 @@ function openPr({ title, summary = '', branch_suffix = 'fix', edits }, ctx) {
 				git(['checkout', prev]);
 				git(['branch', '-D', branch]);
 			} catch (e) {
-				console.error('rollback failed:', e.message);
+				console.error('Rollback failed:', e.message);
 			}
 		}
 		throw new Error(
-			pushed ? `pushed ${branch} but failed creating PR: ${err.message}` : err.message
+			pushed ? `Pushed ${branch} but failed creating PR: ${err.message}` : err.message
 		);
 	}
 }
@@ -431,7 +437,7 @@ async function runAgent(prompt, { issueNumber, allowPr }) {
 				console.log(`tool ${fc.name}`, JSON.stringify(fc.args || {}).slice(0, 160));
 				try {
 					const fn = Object.hasOwn(handlers, fc.name) ? handlers[fc.name] : null;
-					if (!fn) throw new Error(`unknown tool: ${fc.name}`);
+					if (!fn) throw new Error(`Unknown tool: ${fc.name}`);
 					return {
 						function_response: {
 							name: fc.name,
@@ -439,7 +445,7 @@ async function runAgent(prompt, { issueNumber, allowPr }) {
 						},
 					};
 				} catch (err) {
-					console.error(`tool ${fc.name} error:`, err.message);
+					console.error(`Tool ${fc.name} error:`, err.message);
 					return {
 						function_response: { name: fc.name, response: { error: err.message } },
 					};
@@ -452,7 +458,7 @@ async function runAgent(prompt, { issueNumber, allowPr }) {
 		if (!rotated) lastError = `${model}: hit max steps (${max_steps})`;
 	}
 
-	throw new Error(`all models failed: ${lastError}`);
+	throw new Error(`All models failed: ${lastError}`);
 }
 
 async function main() {
@@ -467,7 +473,7 @@ async function main() {
 	} else if (eventName === 'issue_comment') {
 		const body = (event.comment.body || '').trim();
 		if (!/(?:^|\s)@cel(?:estia)?\b/i.test(body)) {
-			console.log('no @cel mention, skipping');
+			console.log('No @cel mention, skipping');
 			return;
 		}
 		number = event.issue.number;
