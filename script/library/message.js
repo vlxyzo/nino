@@ -300,14 +300,12 @@ export const rt = Object.freeze({
 		custom_emoji_id: String(custom_emoji_id),
 		alternative_text: String(alternative_text),
 	}),
-
 	time: (unixTime, text, date_time_format = 'wDT') => ({
 		type: 'date_time',
 		text,
 		unix_time: toUnix(unixTime),
 		date_time_format: String(date_time_format),
 	}),
-
 	textMention: (text, user) => ({ type: 'text_mention', text, user }),
 	url: (text, url) => ({ type: 'url', text, url: String(url) }),
 	email: (email_address, text) => ({
@@ -315,49 +313,41 @@ export const rt = Object.freeze({
 		text: text ?? String(email_address),
 		email_address: String(email_address),
 	}),
-
 	phone: (phone_number, text) => ({
 		type: 'phone_number',
 		text: text ?? String(phone_number),
 		phone_number: String(phone_number),
 	}),
-
 	bankCard: (bank_card_number, text) => ({
 		type: 'bank_card_number',
 		text: text ?? String(bank_card_number),
 		bank_card_number: String(bank_card_number),
 	}),
-
 	ton: (address, text) => ({
 		type: 'ton_address',
 		text: text ?? String(address),
 		address: String(address),
 	}),
-
 	mention: (username, text) => ({
 		type: 'mention',
 		text: text ?? String(username),
 		username: String(username),
 	}),
-
 	hashtag: (hashtag, text) => ({
 		type: 'hashtag',
 		text: text ?? String(hashtag),
 		hashtag: String(hashtag),
 	}),
-
 	cashtag: (cashtag, text) => ({
 		type: 'cashtag',
 		text: text ?? String(cashtag),
 		cashtag: String(cashtag),
 	}),
-
 	command: (bot_command, text) => ({
 		type: 'bot_command',
 		text: text ?? String(bot_command),
 		bot_command: String(bot_command),
 	}),
-
 	button: richBtn => ({ type: 'button', button: btn.custom(richBtn) }),
 	anchor: name => ({ type: 'anchor', name: String(name) }),
 	anchorLink: (text, anchor_name = '') => ({
@@ -365,14 +355,12 @@ export const rt = Object.freeze({
 		text,
 		anchor_name: String(anchor_name),
 	}),
-
 	ref: (name, text) => ({ type: 'reference', text, name: String(name) }),
 	refLink: (text, reference_name) => ({
 		type: 'reference_link',
 		text,
 		reference_name: String(reference_name),
 	}),
-
 	join: (...parts) => parts.flat().filter(part => part != null && part !== false),
 });
 
@@ -425,14 +413,12 @@ export const btn = Object.freeze({
 			web_app: typeof webAppOrUrl === 'string' ? { url: webAppOrUrl } : webAppOrUrl,
 			style,
 		}),
-
 	loginUrl: (text, loginOrUrl, { style } = {}) =>
 		btn.custom({
 			text,
 			login_url: typeof loginOrUrl === 'string' ? { url: loginOrUrl } : loginOrUrl,
 			style,
 		}),
-
 	inline: (text, query = '', { style } = {}) =>
 		btn.custom({ text, switch_inline_query: String(query), style }),
 	inlineHere: (text, query = '', { style } = {}) =>
@@ -445,31 +431,26 @@ export const btn = Object.freeze({
 			copy_text: typeof copyOrText === 'string' ? { text: copyOrText } : copyOrText,
 			style,
 		}),
-
 	disabled: (text, { style } = {}) => btn.custom({ text, disabled: {}, style }),
 });
 
 export const block = Object.freeze({
 	paragraph: text => ({ type: 'paragraph', text }),
-
 	heading(text, size = 2) {
 		if (!Number.isInteger(size) || size < 1 || size > 6) {
 			throw new RichMessageError('INVALID_HEADING', 'Heading size must be an integer 1–6');
 		}
 		return { type: 'heading', text, size };
 	},
-
 	pre: (text, language) => ({
 		type: 'pre',
 		text: typeof text === 'string' ? text : text,
 		...(language ? { language: String(language) } : {}),
 	}),
-
 	footer: text => ({ type: 'footer', text }),
 	divider: () => ({ type: 'divider' }),
 	math: expression => ({ type: 'mathematical_expression', expression: String(expression) }),
 	anchor: name => ({ type: 'anchor', name: String(name) }),
-
 	listItem(content, { has_checkbox, is_checked, value, type } = {}) {
 		const item = { blocks: normBlocks(content) };
 		if (has_checkbox) item.has_checkbox = true;
@@ -489,7 +470,6 @@ export const block = Object.freeze({
 		}
 		return item;
 	},
-
 	list(items) {
 		if (!Array.isArray(items) || items.length === 0) {
 			throw new RichMessageError('INVALID_LIST', 'List requires a non-empty items array');
@@ -500,37 +480,31 @@ export const block = Object.freeze({
 		);
 		return { type: 'list', items: normalized };
 	},
-
 	blockquote: (content, credit) => ({
 		type: 'blockquote',
 		blocks: normBlocks(content),
 		...(credit != null ? { credit } : {}),
 	}),
-
 	expandableQuote: (content, credit) => ({
 		type: 'expandable_blockquote',
 		blocks: normBlocks(content),
 		...(credit != null ? { credit } : {}),
 	}),
-
 	pullquote: (text, credit) => ({
 		type: 'pullquote',
 		text,
 		...(credit != null ? { credit } : {}),
 	}),
-
 	collage: (blocks, rawCaption) => ({
 		type: 'collage',
 		blocks: normBlocks(blocks),
 		...(rawCaption != null ? { caption: normCaption(rawCaption) } : {}),
 	}),
-
 	slideshow: (blocks, rawCaption) => ({
 		type: 'slideshow',
 		blocks: normBlocks(blocks),
 		...(rawCaption != null ? { caption: normCaption(rawCaption) } : {}),
 	}),
-
 	cell(text, { is_header, colspan, rowspan, align = 'left', valign = 'middle' } = {}) {
 		if (!h_aligns.has(align) || !v_aligns.has(valign)) {
 			throw new RichMessageError('INVALID_TABLE', 'Invalid table cell align or valign');
@@ -543,7 +517,6 @@ export const block = Object.freeze({
 		if (rowspan !== undefined && rowspan > 1) out.rowspan = Math.trunc(rowspan);
 		return out;
 	},
-
 	table(rows, { is_bordered, is_striped, is_compact, caption: tableCaption } = {}) {
 		if (!Array.isArray(rows) || rows.length === 0) {
 			throw new RichMessageError('INVALID_TABLE', 'Table requires at least one row');
@@ -577,13 +550,11 @@ export const block = Object.freeze({
 		if (tableCaption != null) out.caption = tableCaption;
 		return out;
 	},
-
 	details(summary, content, isOpen = false) {
 		const out = { type: 'details', summary, blocks: normBlocks(content) };
 		if (isOpen) out.is_open = true;
 		return out;
 	},
-
 	map(latitude, longitude, { zoom, width, height, caption: mapCaption } = {}) {
 		if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
 			throw new RichMessageError('INVALID_MAP', 'Map latitude and longitude must be finite');
@@ -598,7 +569,6 @@ export const block = Object.freeze({
 		if (mapCaption != null) out.caption = normCaption(mapCaption);
 		return out;
 	},
-
 	buttons(buttons, align) {
 		if (!Array.isArray(buttons) || buttons.length < 1 || buttons.length > limits.maxButtons) {
 			throw new RichMessageError(
@@ -616,7 +586,6 @@ export const block = Object.freeze({
 		}
 		return out;
 	},
-
 	animation: (media, opts) => buildMediaBlock('animation', media, opts, true),
 	audio: (media, opts) => buildMediaBlock('audio', media, opts, false),
 	document: (media, opts) => buildMediaBlock('document', media, opts, false),
@@ -974,7 +943,6 @@ export const tpl = Object.freeze({
 		if (footer != null) out.push(block.footer(footer));
 		return richMessage(out, { is_rtl, skip_entity_detection });
 	},
-
 	alert(
 		kind,
 		title,
@@ -996,7 +964,6 @@ export const tpl = Object.freeze({
 		if (footer != null) out.push(block.footer(footer));
 		return richMessage(out, { skip_entity_detection });
 	},
-
 	kvTable(
 		rows,
 		{
@@ -1022,7 +989,6 @@ export const tpl = Object.freeze({
 		if (footer != null) out.push(block.footer(footer));
 		return richMessage(out);
 	},
-
 	menu({
 		title,
 		intro,
@@ -1073,7 +1039,6 @@ export const tpl = Object.freeze({
 		if (footer != null) out.push(block.footer(footer));
 		return richMessage(out);
 	},
-
 	listCard({
 		title,
 		items = [],
@@ -1109,7 +1074,6 @@ export const tpl = Object.freeze({
 		if (footer != null) out.push(block.footer(footer));
 		return richMessage(out);
 	},
-
 	codeBlock({ title, code, language, note, copyLabel, buttons = [], footer }) {
 		const codeStr = typeof code === 'string' ? code : JSON.stringify(code, null, 2);
 		const out = [];
@@ -1123,7 +1087,6 @@ export const tpl = Object.freeze({
 		if (footer != null) out.push(block.footer(footer));
 		return richMessage(out, { skip_entity_detection: true });
 	},
-
 	jsonCard(data, { title = 'JSON', note, copyLabel, buttons, footer } = {}) {
 		return tpl.codeBlock({
 			title,
@@ -1135,7 +1098,6 @@ export const tpl = Object.freeze({
 			footer,
 		});
 	},
-
 	mediaCard({
 		kind = 'photo',
 		media,
@@ -1160,7 +1122,6 @@ export const tpl = Object.freeze({
 		if (footer != null) out.push(block.footer(footer));
 		return richMessage(out);
 	},
-
 	gallery({ kind = 'collage', items = [], title, caption: cap, credit, buttons, footer }) {
 		const builder = kind === 'slideshow' ? block.slideshow : block.collage;
 		const out = [];
@@ -1171,7 +1132,6 @@ export const tpl = Object.freeze({
 		if (footer != null) out.push(block.footer(footer));
 		return richMessage(out);
 	},
-
 	profile({ photo, title, subtitle, badge, fields = [], details, buttons, footer }) {
 		const out = [];
 		if (photo)
@@ -1197,7 +1157,6 @@ export const tpl = Object.freeze({
 		if (footer != null) out.push(block.footer(footer));
 		return richMessage(out);
 	},
-
 	confirm({
 		title = 'Are you sure?',
 		body,
@@ -1226,7 +1185,6 @@ export const tpl = Object.freeze({
 		if (footer != null) out.push(block.footer(footer));
 		return richMessage(out);
 	},
-
 	pager({
 		page = 1,
 		totalPages = 1,
@@ -1246,7 +1204,6 @@ export const tpl = Object.freeze({
 		row.push(...extraButtons);
 		return block.buttons(row, align);
 	},
-
 	faq(items = [], { title = 'FAQ', openFirst = false, buttons, footer } = {}) {
 		const out = [];
 		if (title != null) out.push(block.heading(title, 2));

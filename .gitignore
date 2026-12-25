@@ -37,6 +37,7 @@ database/db.*.bak
 database/*.bak
 # database/session/*
 database/temp/*
+database/backup/*
 
 # logs
 npm-debug.log*
