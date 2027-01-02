@@ -1,18 +1,13 @@
 {
 	"name": "nino",
-	"version": "0.0.1-alpha",
+	"version": "1.0.0",
 	"description": "Telegram Bot",
-	"author": "vlx",
-	"contributors": [
-		{
-			"name": "cell",
-			"url": "https://github.com/shosuc3ll"
-		}
-	],
+	"author": "vlxyzo",
 	"license": "MIT",
 	"homepage": "https://github.com/vlxyzo/nino#readme",
 	"bugs": {
-		"url": "https://github.com/vlxyzo/nino/issues"
+		"url": "https://github.com/vlxyzo/nino/issues",
+		"email": "vlstacy@proton.me"
 	},
 	"repository": {
 		"type": "git",
@@ -24,7 +19,7 @@
 			"url": "https://t.me/chvlxyzo"
 		},
 		{
-			"type": "Support Me on Saweria",
+			"type": "Support Me on Saweria (Region ID)",
 			"url": "https://saweria.co/vlxyzo"
 		},
 		{
@@ -44,8 +39,8 @@
 	},
 	"imports": {
 		"#db/*": "./database/*",
-		"#lib/*": "./script/library/*",
 		"#src/*": "./source/*",
+		"#lib/*": "./script/library/*",
 		"#system/*": "./script/system/*",
 		"#plugin/*": "./script/plugin/*"
 	},
@@ -59,9 +54,9 @@
 		"node": ">=24.0.0",
 		"npm": ">=11.0.0"
 	},
-	  "overrides": {
-      "css-what": "8.1.0",
-      "parse5": "8.1.1",
-      "domutils": "4.1.2"
-    }
+	"overrides": {
+		"css-what": "8.1.0",
+		"parse5": "8.1.1",
+		"domutils": "4.1.2"
+	}
 }

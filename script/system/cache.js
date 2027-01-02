@@ -1,11 +1,3 @@
-/**
- * Nino Project — v0.9.5-alpha
- * Author :: vlxyzo - shosuc3ll
- * License :: MIT
- * Repository :: https://github.com/vlxyzo/nino
- * Support :: https://saweria.co/vlxyzo
- */
-
 import { log } from '#lib/logger.js';
 
 export class AdvMap extends Map {
@@ -23,7 +15,7 @@ export class AdvMap extends Map {
 		const rawSweep = Number(options.sweepInterval ?? 60_000);
 		this.maxSize = Math.max(0, Math.floor(Number(options.maxSize) || 0));
 		this.ttl = Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : 0;
-		this.name = options.name ?? 'UnnamedCache';
+		this.name = options.name ?? 'UNNAMED_CACHE';
 		this.sweepInterval = Number.isFinite(rawSweep) && rawSweep > 0 ? rawSweep : 0;
 		this.onEvict = options.onEvict ?? null;
 	}
@@ -32,6 +24,7 @@ export class AdvMap extends Map {
 		if (!this.#expires) {
 			this.#expires = new Map();
 		}
+
 		if (this.sweepInterval > 0 && !this.#sweepTimer) {
 			this.#startSweeper();
 		}
@@ -53,7 +46,7 @@ export class AdvMap extends Map {
 				this.onEvict(key, value, reason);
 			} catch (err) {
 				const errorMsg = err instanceof Error ? err.message : String(err);
-				log.error(`Cache ${this.name} eviction error: ${errorMsg}`);
+				log.error(`Cache ${this.name} got eviction error: ${errorMsg}`);
 			}
 		}
 
@@ -217,7 +210,7 @@ class ManageCache {
 	caches = new Map();
 
 	createCache(name, options = {}) {
-		const cacheName = String(name || 'UnnamedCache');
+		const cacheName = String(name || 'UNNAMED_CACHE');
 		const existing = this.caches.get(cacheName);
 		if (existing) return existing;
 
@@ -267,8 +260,8 @@ class ManageCache {
 		for (const [name, cache] of this.caches.entries()) {
 			stats[name] = {
 				size: cache.size,
-				maxSize: cache.maxSize || 'Unlimited',
-				ttl: cache.ttl || 'No Expiration',
+				maxSize: cache.maxSize || 'UNLIMITED',
+				ttl: cache.ttl || 'NO EXPIRATION',
 			};
 		}
 

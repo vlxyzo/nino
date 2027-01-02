@@ -23,7 +23,7 @@ if [ "$(id -u)" -ne 0 ] && [ -z "$TERMUX_VERSION" ] && [ "$IS_WINDOWS" = false ]
   if command -v sudo >/dev/null 2>&1; then
     SUDO="sudo"
   else
-    log_error "This script requires ROOT or SUDO access to install system packages"
+    log_error "This script requires root or sudo access to install system packages"
   fi
 fi
 
@@ -120,9 +120,9 @@ mkdir -p database
 if [ ! -f ".env" ]; then
   if [ -f ".env.example" ]; then
     cp .env.example .env
-    log_warn ".env created from .env.example. Please fill in your credentials before running npm start"
+    log_warn ".env created from .env.example. Please fill in your credentials before running: npm start"
   else
-    log_warn ".env file not found! Make sure you create it before running npm start"
+    log_warn ".env file not found! Make sure you create it before running: npm start"
   fi
 fi
 

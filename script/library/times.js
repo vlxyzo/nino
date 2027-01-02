@@ -1,12 +1,4 @@
-/**
- * Nino Project — v0.9.5-alpha
- * Author :: vlxyzo - shosuc3ll
- * License :: MIT
- * Repository :: https://github.com/vlxyzo/nino
- * Support :: https://saweria.co/vlxyzo
- */
-
-const resolveTimeZone = () => {
+const resolveTz = () => {
 	const candidate = process.env.TIMEZONE || 'Asia/Jakarta';
 	try {
 		new Intl.DateTimeFormat('en-US', { timeZone: candidate });
@@ -17,7 +9,7 @@ const resolveTimeZone = () => {
 };
 
 export class TimeUtil {
-	static timeZone = resolveTimeZone();
+	static timeZone = resolveTz();
 
 	static timeFormatter = new Intl.DateTimeFormat('en-US', {
 		timeZone: this.timeZone,
@@ -88,6 +80,7 @@ export class TimeUtil {
 
 		const hour24 = partMap.hour || '00';
 		const hourNum = parseInt(hour24, 10);
+
 		return pattern.replace(/YYYY|MM|DD|HH|hh|mm|ss|(?<![A-Za-z])A(?![A-Za-z])/g, token => {
 			switch (token) {
 				case 'YYYY':
@@ -113,25 +106,25 @@ export class TimeUtil {
 	}
 
 	static parseDuration(input, fallbackMs = 0) {
+		const str = String(input).trim().toLowerCase();
+		const tokenRe = /(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)/g;
+		const remainder = str.replace(tokenRe, '').trim();
+		let total = 0;
+
+		if (!str) return fallbackMs;
 		if (input === undefined || input === null || input === '') return fallbackMs;
 
 		if (typeof input === 'number') {
 			return Number.isFinite(input) && input >= 0 ? Math.round(input) : fallbackMs;
 		}
 
-		const str = String(input).trim().toLowerCase();
-		if (!str) return fallbackMs;
-
 		if (/^\d+(?:\.\d+)?$/.test(str)) {
 			const num = Number(str);
 			return Number.isFinite(num) ? Math.round(num) : fallbackMs;
 		}
 
-		const tokenRe = /(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)/g;
-		const remainder = str.replace(tokenRe, '').trim();
 		if (remainder.length > 0) return fallbackMs;
 
-		let total = 0;
 		for (const [, rawVal, unit] of str.matchAll(tokenRe)) {
 			const val = Number(rawVal);
 			if (!Number.isFinite(val)) return fallbackMs;
@@ -169,7 +162,6 @@ export class TimeUtil {
 
 	static shortClock(ms) {
 		if (!Number.isFinite(ms) || ms <= 0) return '1s';
-
 		const { d, h, m, s } = this.#decomposeMs(ms);
 		return (
 			[d > 0 ? `${d}d` : '', h > 0 ? `${h}h` : '', m > 0 ? `${m}m` : '', s > 0 ? `${s}s` : '']
@@ -180,10 +172,8 @@ export class TimeUtil {
 
 	static clockString(ms) {
 		if (!Number.isFinite(ms) || ms <= 0) return '1 second';
-
 		const { d, h, m, s } = this.#decomposeMs(ms);
 		const formatUnit = (val, unit) => (val > 0 ? `${val} ${unit}${val > 1 ? 's' : ''}` : '');
-
 		return (
 			[
 				formatUnit(d, 'day'),
@@ -200,20 +190,22 @@ export class TimeUtil {
 		const parsed = this.#parseDate(date);
 		const parts = this.timeFormatter.formatToParts(parsed);
 		const map = {};
+
 		for (const p of parts) {
 			if (p.type !== 'literal') map[p.type] = Number(p.value);
 		}
+
 		const passedMs =
 			((map.hour * 60 + map.minute) * 60 + map.second) * 1000 + parsed.getMilliseconds();
+
 		return Math.max(0, 86_400_000 - passedMs);
 	}
 
 	static getGreeting(date = new Date()) {
 		const hour = parseInt(this.hourFormatter.format(this.#parseDate(date)), 10);
-
-		if (hour >= 4 && hour < 12) return 'Good morning 🌅';
-		if (hour >= 12 && hour < 17) return 'Good afternoon ☀️';
-		if (hour >= 17 && hour < 21) return 'Good evening 🌙';
-		return 'Good night 🌃';
+		if (hour >= 4 && hour < 12) return 'Good Morning';
+		if (hour >= 12 && hour < 17) return 'Good Afternoon';
+		if (hour >= 17 && hour < 21) return 'Good Evening';
+		return 'Good Night';
 	}
 }

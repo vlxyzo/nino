@@ -1,11 +1,3 @@
-/**
- * Nino Project — v0.9.5-alpha
- * Author :: vlxyzo - shosuc3ll
- * License :: MIT
- * Repository :: https://github.com/vlxyzo/nino
- * Support :: https://saweria.co/vlxyzo
- */
-
 import { inspect, styleText } from 'node:util';
 import { TimeUtil } from './times.js';
 
@@ -43,26 +35,26 @@ export const log = {
 	error: (...args) => {
 		if (minLevel < levels.error) return;
 		console.error(
-			`${timestamp()} ${styleText(['white', 'bgRed', 'bold'], '[X]')} ${styleText(['red'], formatArgs(...args))}`
+			`${timestamp()} ${styleText(['white', 'bgRed', 'bold'], '<X>')} ${styleText(['red'], formatArgs(...args))}`
 		);
 	},
 	warning: (...args) => {
 		if (minLevel < levels.warn) return;
 		console.warn(
-			`${timestamp()} ${styleText(['yellow', 'bold'], '[!]')} ${formatArgs(...args)}`
+			`${timestamp()} ${styleText(['yellow', 'bold'], '<!>')} ${formatArgs(...args)}`
 		);
 	},
 	success: (...args) => {
 		if (minLevel < levels.info) return;
-		console.log(`${timestamp()} ${styleText(['green', 'bold'], '[✓]')} ${formatArgs(...args)}`);
+		console.log(`${timestamp()} ${styleText(['green', 'bold'], '<✓>')} ${formatArgs(...args)}`);
 	},
 	debug: (...args) => {
 		if (minLevel < levels.debug) return;
-		console.log(`${timestamp()} ${styleText(['gray', 'bold'], '[=]')} ${formatArgs(...args)}`);
+		console.log(`${timestamp()} ${styleText(['gray', 'bold'], '<=>')} ${formatArgs(...args)}`);
 	},
 	trace: (...args) => {
 		if (minLevel < levels.trace) return;
-		console.log(`${timestamp()} ${styleText(['gray', 'dim'], '[~]')} ${formatArgs(...args)}`);
+		console.log(`${timestamp()} ${styleText(['gray', 'dim'], '<~>')} ${formatArgs(...args)}`);
 	},
 	loading: (...args) => {
 		if (minLevel < levels.info) return;
@@ -70,18 +62,18 @@ export const log = {
 	},
 	info: (...args) => {
 		if (minLevel < levels.info) return;
-		console.info(`${timestamp()} ${styleText(['blue', 'bold'], '[•]')} ${formatArgs(...args)}`);
+		console.info(`${timestamp()} ${styleText(['blue', 'bold'], '<•>')} ${formatArgs(...args)}`);
 	},
 	nino: (me, ...message) => {
 		if (minLevel < levels.info) return;
 		console.log(
-			`${timestamp()} ${styleText(['bgMagenta', 'white', 'bold'], `[+] ${formatArgs(me)}`)} ${formatArgs(...message)}`
+			`${timestamp()} ${styleText(['bgMagenta', 'white', 'bold'], `<*> ${formatArgs(me)}`)} ${formatArgs(...message)}`
 		);
 	},
 	user: (sender, ...command) => {
 		if (minLevel < levels.info) return;
 		console.log(
-			`${timestamp()} ${styleText(['white', 'bold'], `[>] ${formatArgs(sender)}`)} executed ${formatArgs(...command)}`
+			`${timestamp()} ${styleText(['white', 'bold'], `</> ${formatArgs(sender)}`)} executed ${formatArgs(...command)}`
 		);
 	},
 };

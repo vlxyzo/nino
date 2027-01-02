@@ -1,11 +1,3 @@
-/**
- * Nino Project — v0.9.5-alpha
- * Author :: vlxyzo - shosuc3ll
- * License :: MIT
- * Repository :: https://github.com/vlxyzo/nino
- * Support :: https://saweria.co/vlxyzo
- */
-
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';

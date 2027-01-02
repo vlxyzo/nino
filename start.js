@@ -1,22 +1,14 @@
-/**
- * Nino Project — v0.9.5-alpha
- * Author :: vlxyzo - shosuc3ll
- * License :: MIT
- * Repository :: https://github.com/vlxyzo/nino
- * Support :: https://saweria.co/vlxyzo
- */
-
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { log } from '#lib/logger.js';
-import { sys } from './script/sys.js';
+import { cEngine } from './script/check.js';
 
 const max_crashes = 5;
 const crash_win_ms = 60_000;
 const rstrt_delay_ms = 3_000;
 const gc_interval_ms = 15 * 60 * 1000;
 const fkill_ms = 8_000;
-const ily_harisa = join(import.meta.dirname, 'script', 'main.js'); // :)
+const ily_harisa = join(import.meta.dirname, 'script', 'main.js');
 
 let child = null;
 let crashTimes = [];
@@ -40,11 +32,11 @@ function restart() {
 	clearTimeout(restartTimer);
 
 	if (child) {
-		log.loading('Stopping current process before restarting...');
+		log.loading('Stopping current process...');
 		child.kill();
 		clearTimeout(fkillTimer);
 		fkillTimer = setTimeout(() => {
-			log.error('Child process did not exit in time. Forcing restart...');
+			log.error(`Child process didn't exit in time. Forcing restart...`);
 			child?.kill('SIGKILL');
 		}, fkill_ms);
 		return;
@@ -76,7 +68,7 @@ function handleCrash(code, signal) {
 	crashTimes.push(now);
 
 	if (crashTimes.length >= max_crashes) {
-		log.error(`Crashed ${crashTimes.length} times within 1 minute. Stopping auto restart`);
+		log.error(`Crashed ${crashTimes.length}x within 1m. Stopping auto restart`);
 		exit(1);
 	}
 
@@ -101,12 +93,13 @@ function start() {
 	});
 
 	child.on('message', handleMessage);
+
 	child.on('exit', (code, signal) => {
 		clearTimeout(fkillTimer);
 		child = null;
 
 		if (isShutdown) {
-			log.success('Process stopped manually. See you again soon! <3');
+			log.success('Process stopped manually');
 			exit(0);
 		}
 
@@ -121,11 +114,12 @@ function start() {
 			return;
 		}
 
-		log.success('Process exited cleanly. See you again soon! <3');
+		log.success('Process exited cleanly');
 		exit(0);
 	});
 
 	clearInterval(gcTimer);
+
 	gcTimer = setInterval(() => {
 		if (child?.connected) child.send('gc');
 	}, gc_interval_ms);
@@ -143,6 +137,7 @@ function shutdown(signal, logMessage = `${signal} triggered. Shutting down...`) 
 
 	child.kill(signal);
 	clearTimeout(fkillTimer);
+
 	fkillTimer = setTimeout(() => {
 		log.error('Child process did not exit in time. Forcing shutdown...');
 		child?.kill('SIGKILL');
@@ -153,5 +148,5 @@ function shutdown(signal, logMessage = `${signal} triggered. Shutting down...`) 
 process.once('SIGINT', shutdown);
 process.once('SIGTERM', shutdown);
 
-sys();
+cEngine();
 start();
